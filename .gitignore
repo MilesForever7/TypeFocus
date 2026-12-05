@@ -1,0 +1,42 @@
+*.iml
+.gradle
+/local.properties
+/.idea/caches
+/.idea/libraries
+/.idea/modules.xml
+/.idea/workspace.xml
+/.idea/navEditor.xml
+/.idea/assetWizardSettings.xml
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+
+# TypeFocus development backups
+.typefocus-backup-*/
+.typefocus-*-backup-*/
+
+# Research and diagnostics
+/UI_Dumps/
+/UI_Research*/
+*.log
+/TypeFocus_*.zip
+/typefocus_*.xml
+
+# Build outputs and IDE caches
+**/build/
+.gradle/
+.kotlin/
+.idea/
+*.apk
+*.aab
+
+# Local configuration and signing credentials
+local.properties
+*.jks
+*.keystore
+keystore.properties
+.env
+.env.*

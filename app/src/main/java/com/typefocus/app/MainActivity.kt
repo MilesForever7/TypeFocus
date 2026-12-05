@@ -1,0 +1,378 @@
+package com.typefocus.app
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
+import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.content.res.Configuration
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.os.Bundle
+import android.provider.Settings
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowInsets
+import android.view.WindowInsetsController
+import android.view.WindowManager
+import android.view.accessibility.AccessibilityManager
+import android.widget.Button
+import android.widget.EditText
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.Switch
+import android.widget.TextView
+import android.widget.Toast
+
+/** Native Views, no dependencies added to the existing project. All pages scroll on square displays. */
+@Suppress("DEPRECATION")
+class MainActivity : Activity() {
+    private val prefs by lazy { getSharedPreferences(FocusService.PREFS,Context.MODE_PRIVATE) }
+    private lateinit var content: LinearLayout
+    private lateinit var scroll: ScrollView
+    private var page="home"
+    private var status: TextView?=null
+    private var statusDetail: TextView?=null
+    private var statusAction: Button?=null
+    private var statusActionKind=""
+    private var liveResult: TextView?=null
+    private var statsText: TextView?=null
+    private var successText: TextView?=null
+    private var recordKeys: LinearLayout?=null
+    private var recordHint: TextView?=null
+    private var saveButton: Button?=null
+    private var recordButton: Button?=null
+    private val localConsumed=ConsumedKeys()
+    private var resumed=false
+    private var pendingExport: String?=null
+    private var dark=false
+    private data class Palette(val bg:Int,val fg:Int,val muted:Int,val surface:Int,val border:Int,val accent:Int,val ink:Int,val cream:Int)
+    private lateinit var p:Palette
+    private val listener=SharedPreferences.OnSharedPreferenceChangeListener { _,_ -> refreshLive() }
+    private fun hex(s:String)=Color.parseColor(s)
+    private fun dp(n:Int)=(n*resources.displayMetrics.density+0.5f).toInt()
+    private fun size(n:Int)=if(n<0)n else dp(n)
+    private fun palette():Palette = if(dark) Palette(hex("#191713"),hex("#FFF1E2"),hex("#D0BBAA"),hex("#302721"),hex("#554439"),hex("#FFBB91"),hex("#191713"),hex("#FFF1E2"))
+        else Palette(hex("#FFF1E2"),hex("#191713"),hex("#69564B"),hex("#F5E4D3"),hex("#E4CDBB"),hex("#FFBB91"),hex("#191713"),hex("#FFF1E2"))
+    override fun onCreate(savedInstanceState: Bundle?) {
+        ShortcutConfig.migrate(prefs)
+        dark=when(prefs.getString(ShortcutConfig.THEME,"system")) { "dark"->true; "light"->false; else -> resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES }
+        setTheme(if(dark) R.style.TypeFocusDark else R.style.TypeFocusLight)
+        super.onCreate(savedInstanceState)
+        p=palette()
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        window.setDecorFitsSystemWindows(false)
+        window.statusBarColor=Color.TRANSPARENT; window.navigationBarColor=Color.TRANSPARENT
+        window.isNavigationBarContrastEnforced=false
+        val appearance=WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+        window.decorView.post { window.decorView.windowInsetsController?.setSystemBarsAppearance(if(dark) 0 else appearance,appearance) }
+        pendingExport=savedInstanceState?.getString("pendingExport")
+        show(savedInstanceState?.getString("page")?.takeUnless { it=="recorder" } ?: "home")
+    }
+    override fun onSaveInstanceState(outState:Bundle) { outState.putString("page",page); outState.putString("pendingExport",pendingExport); super.onSaveInstanceState(outState) }
+    override fun onStart() { super.onStart(); prefs.registerOnSharedPreferenceChangeListener(listener) }
+    override fun onResume() { super.onResume(); resumed=true; refreshLive(); updateRecorderVisibility() }
+    override fun onPause() { resumed=false; cancelRecording(); super.onPause() }
+    override fun onStop() { prefs.unregisterOnSharedPreferenceChangeListener(listener); super.onStop() }
+    override fun onDestroy() { ShortcutRecorder.clear(); super.onDestroy() }
+    override fun onWindowFocusChanged(hasFocus:Boolean) { super.onWindowFocusChanged(hasFocus); if(!hasFocus) cancelRecording() else updateRecorderVisibility(); refreshLive() }
+    private fun cancelRecording() {
+        ShortcutRecorder.visible=false; ShortcutRecorder.armed=false
+        if(page=="recorder") updateRecorder()
+    }
+    private fun updateRecorderVisibility() { ShortcutRecorder.visible=page=="recorder" && resumed && hasWindowFocus() }
+    override fun dispatchKeyEvent(event:KeyEvent):Boolean {
+        localConsumed.continuation(event)?.let { if(it) return true }
+        // Fallback if the service is disabled or the event is delivered directly to the activity.
+        if(page=="recorder" && ShortcutRecorder.offer(event)) { localConsumed.consume(event); return true }
+        return super.dispatchKeyEvent(event)
+    }
+    @Deprecated("Legacy back handling for native Views")
+    override fun onBackPressed() { if(page!="home") show("home") else super.onBackPressed() }
+    private fun shape(color:Int,radius:Int=18,stroke:Int?=null):GradientDrawable=GradientDrawable().apply { setColor(color); cornerRadius=dp(radius).toFloat(); if(stroke!=null)setStroke(dp(1),stroke) }
+    private fun ripple(color:Int,radius:Int=16):RippleDrawable=RippleDrawable(ColorStateList.valueOf(if(dark) 0x33FFFFFF else 0x22191713),shape(color,radius),null)
+    private fun column()=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+    private fun row()=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
+    private fun text(s:String,sp:Float=15f,bold:Boolean=false,color:Int=p.fg)=TextView(this).apply {
+        this.text=s; textSize=sp; setTextColor(color); typeface=Typeface.create(if(bold) "sans-serif-medium" else "sans-serif",Typeface.NORMAL)
+        includeFontPadding=false; setLineSpacing(dp(2).toFloat(),1f)
+    }
+    private fun add(parent:LinearLayout,v:View,top:Int=0,bottom:Int=0,h:Int=-2) {
+        parent.addView(v,LinearLayout.LayoutParams(-1,size(h)).apply { topMargin=dp(top); bottomMargin=dp(bottom) })
+    }
+    private fun card(parent:LinearLayout,color:Int=p.surface,pad:Int=16,top:Int=12):LinearLayout=column().apply {
+        background=shape(color,22); setPadding(dp(pad),dp(pad),dp(pad),dp(pad)); add(parent,this,top)
+    }
+    private fun caption(parent:LinearLayout,s:String,top:Int=6,color:Int=p.muted)=text(s,13f,false,color).also { add(parent,it,top) }
+    private fun section(s:String){ add(content,text(s.uppercase(),12f,true,p.muted),18,2) }
+    private fun button(parent:LinearLayout,s:String,primary:Boolean=true,top:Int=10,action:()->Unit):Button=Button(this).apply {
+        text=s; isAllCaps=false; textSize=15f; setTextColor(if(primary && !dark)p.cream else if(primary)p.ink else p.fg)
+        typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL); minimumHeight=dp(48); minHeight=dp(48)
+        setPadding(dp(14),dp(10),dp(14),dp(10)); background=ripple(if(primary && dark)p.accent else if(primary)p.ink else p.surface,18)
+        setOnClickListener { action() }; add(parent,this,top)
+    }
+    private fun divider(parent:LinearLayout) { add(parent,View(this).apply { setBackgroundColor(p.border) },5,5,1) }
+    private fun navIcon(res:Int,color:Int)=ImageView(this).apply {
+        setImageResource(res); imageTintList=ColorStateList.valueOf(color); scaleType=ImageView.ScaleType.CENTER_INSIDE
+        importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+    private fun navigation(parent:LinearLayout,title:String,sub:String?=null,action:()->Unit) {
+        val r=row().apply { background=ripple(p.surface,14); setPadding(dp(12),dp(11),dp(12),dp(11)); minimumHeight=dp(52); isFocusable=true; setOnClickListener { action() } }
+        val labels=column(); add(labels,text(title,16f,true)); if(sub!=null)caption(labels,sub,4)
+        r.addView(labels,LinearLayout.LayoutParams(0,-2,1f)); r.addView(navIcon(R.drawable.tf_chevron,p.muted),LinearLayout.LayoutParams(dp(24),dp(24))); add(parent,r,6)
+    }
+    private fun toggle(parent:LinearLayout,title:String,sub:String,checked:Boolean,change:(Boolean)->Unit) {
+        val r=row().apply { setPadding(0,dp(10),0,dp(10)); minimumHeight=dp(56) }
+        val labels=column(); add(labels,text(title,16f,true)); caption(labels,sub,4)
+        r.addView(labels,LinearLayout.LayoutParams(0,-2,1f).apply { marginEnd=dp(12) })
+        val sw=Switch(this).apply {
+            isChecked=checked; contentDescription=title
+            val states=arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf())
+            // Native track drawables can apply alpha. Use explicit opaque custom shapes for clear contrast.
+            splitTrack=false
+            thumbDrawable=android.graphics.drawable.StateListDrawable().apply {
+                fun thumb(color:Int)=GradientDrawable().apply { setShape(GradientDrawable.OVAL); setColor(color); setSize(dp(20),dp(20)) }
+                addState(states[0],thumb(if(dark)p.ink else p.cream)); addState(states[1],thumb(p.muted))
+            }
+            trackDrawable=android.graphics.drawable.StateListDrawable().apply {
+                fun track(color:Int)=this@MainActivity.shape(color,14).apply { setSize(dp(44),dp(26)) }
+                addState(states[0],track(if(dark)p.accent else p.ink)); addState(states[1],track(p.border))
+            }
+            thumbTintList=null; trackTintList=null; switchMinWidth=dp(48)
+            setOnCheckedChangeListener { _,v -> change(v) }
+        }
+        r.addView(sw,LinearLayout.LayoutParams(-2,-2)); labels.setOnClickListener { sw.isChecked=!sw.isChecked }; add(parent,r)
+    }
+    private fun show(target:String) {
+        ShortcutRecorder.clear(); page=target
+        status=null; statusDetail=null; statusAction=null; statusActionKind=""; liveResult=null; statsText=null; successText=null; recordKeys=null; recordHint=null; saveButton=null; recordButton=null
+        scroll=ScrollView(this).apply { isFillViewport=true; clipToPadding=true; setBackgroundColor(p.bg) }
+        val outer=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; gravity=Gravity.TOP or Gravity.CENTER_HORIZONTAL }
+        content=column().apply { setPadding(dp(18),dp(16),dp(18),dp(18)); isFocusableInTouchMode=true }
+        // Constrain tablets; no fixed height or portrait-only assumptions.
+        val pageContent=content
+        val pageScroll=scroll
+        outer.addView(pageContent,LinearLayout.LayoutParams(minOf(resources.displayMetrics.widthPixels,dp(560)),-2))
+        pageScroll.addView(outer,ViewGroup.LayoutParams(-1,-2))
+        fun applyInsets(insets:WindowInsets) {
+            val bars=insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            val stable=insets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            val ime=insets.getInsets(WindowInsets.Type.ime())
+            val left=maxOf(bars.left,stable.left); val right=maxOf(bars.right,stable.right)
+            pageScroll.setPadding(left,maxOf(bars.top,stable.top),right,maxOf(bars.bottom,stable.bottom,ime.bottom))
+            val available=resources.displayMetrics.widthPixels-left-right
+            pageContent.layoutParams=pageContent.layoutParams.apply { this.width=minOf(dp(560),available.coerceAtLeast(1)) }
+        }
+        pageScroll.setOnApplyWindowInsetsListener { _,insets -> applyInsets(insets); insets }
+        window.decorView.rootWindowInsets?.let { applyInsets(it) }
+        setContentView(pageScroll)
+        pageScroll.requestApplyInsets()
+        pageScroll.post { if(pageScroll===scroll) { window.decorView.rootWindowInsets?.let { applyInsets(it) }; pageScroll.requestApplyInsets() } }
+        when(target) {
+            "home"->home(); "recorder"->recorder(); "preferences"->preferences(); "excluded"->excluded(); "activity"->activityPage(); "diagnostics"->diagnostics(); "test"->testPage(); else->home()
+        }
+        content.requestFocus(); refreshLive(); updateRecorderVisibility()
+    }
+    private fun header(title:String,home:Boolean=false) {
+        val r=row()
+        if(home) {
+            val image=ImageView(this).apply { setImageResource(R.drawable.typefocus_mark); contentDescription=null }
+            r.addView(image,LinearLayout.LayoutParams(dp(40),dp(40)).apply { marginEnd=dp(10) })
+        } else {
+            val back=navIcon(R.drawable.tf_back,p.fg).apply { setPadding(dp(10),dp(10),dp(10),dp(10)); background=ripple(p.surface,12); importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_YES; contentDescription="Back to home"; isFocusable=true; setOnClickListener { show("home") } }
+            r.addView(back,LinearLayout.LayoutParams(dp(44),dp(44)).apply { marginEnd=dp(12) })
+        }
+        r.addView(text(title,if(home)26f else 24f,true),LinearLayout.LayoutParams(0,-2,1f)); add(content,r,0,4)
+    }
+    private fun keycaps(parent:LinearLayout,chord:ShortcutConfig.Chord) {
+        parent.removeAllViews(); parent.gravity=Gravity.CENTER
+        for((i,key) in chord.keys.withIndex()) {
+            if(i>0)parent.addView(text("+",14f,true),LinearLayout.LayoutParams(-2,-2).apply { marginStart=dp(4); marginEnd=dp(4) })
+            val k=text(key,if(chord.keys.size>3)13f else 17f,true,p.cream).apply { background=shape(p.ink,10); gravity=Gravity.CENTER; setPadding(dp(if(chord.keys.size>3)6 else 12),dp(10),dp(if(chord.keys.size>3)6 else 12),dp(10)); maxLines=1 }
+            parent.addView(k,LinearLayout.LayoutParams(0,-2,if(key=="Space")1.5f else 1f))
+        }
+        parent.contentDescription=chord.label
+    }
+    private fun serviceEnabled():Boolean = getSystemService(AccessibilityManager::class.java)?.getEnabledAccessibilityServiceList(android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_ALL_MASK)?.any { it.resolveInfo.serviceInfo.packageName==packageName && it.resolveInfo.serviceInfo.name==FocusService::class.java.name }==true
+    private fun home() {
+        header("TypeFocus",true)
+        val hero=card(content,p.accent,18,12)
+        add(hero,text("SERVICE STATUS",12f,true,p.ink))
+        status=text("Ready to type.",30f,true,p.ink); add(hero,status!!,9)
+        statusDetail=text("",14f,false,hex("#514236")); add(hero,statusDetail!!,6)
+        statusAction=button(hero,"Enable accessibility",true,12) {
+            if(statusActionKind=="resume") { prefs.edit().putBoolean(FocusService.CONSUME,true).apply(); refreshLive() }
+            else openAccessibility()
+        }.apply { setTextColor(p.cream); background=ripple(p.ink,16); visibility=View.GONE }
+        section("Your shortcut")
+        val keys=card(content,p.surface,14,5); val r=row(); add(keys,r); keycaps(r,ShortcutConfig.get(prefs))
+        val change=row().apply { gravity=Gravity.CENTER; minimumHeight=dp(40); isFocusable=true; setOnClickListener { show("recorder") } }
+        change.addView(text("Change shortcut",14f,true,p.muted)); change.addView(navIcon(R.drawable.tf_chevron,p.muted),LinearLayout.LayoutParams(dp(22),dp(22)))
+        add(keys,change,5)
+        keys.setOnClickListener { show("recorder") }; keys.isFocusable=true; keys.contentDescription="Change shortcut: ${ShortcutConfig.get(prefs).label}"
+        navigation(content,"Quick test","Try your shortcut here") { show("test") }
+        navigation(content,"Preferences") { show("preferences") }
+        navigation(content,"Excluded apps") { show("excluded") }
+        navigation(content,"Focus activity") { show("activity") }
+        navigation(content,"Privacy & diagnostics") { show("diagnostics") }
+        caption(content,"Less tapping. More typing.  |  v0.4.1",18).gravity=Gravity.CENTER
+    }
+    private fun openAccessibility() {
+        if(serviceEnabled()) startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        else AlertDialog.Builder(this).setTitle("Allow TypeFocus to find text fields")
+            .setMessage("TypeFocus uses Android Accessibility to detect your chosen physical shortcut and inspect the current screen only when requested. It uses interface information to focus or open text inputs. It does not record ordinary typing or send screen content off-device. Enable TypeFocus in Android settings to continue.")
+            .setNegativeButton("Not now",null).setPositiveButton("Open settings") { _,_->
+                prefs.edit().putBoolean(FocusService.CONSUME,true).putBoolean(FocusService.OPENERS,true).apply(); startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }.show()
+    }
+    private fun recorder() {
+        header("Change shortcut")
+        caption(content,"Press a modifier and a key on your physical keyboard. Choose Save only when you're happy with it.",8)
+        val panel=card(content,p.accent,18,18)
+        recordKeys=row(); add(panel,recordKeys!!); recordHint=text("Current shortcut",13f,true,p.ink).apply { gravity=Gravity.CENTER }; add(panel,recordHint!!,12)
+        recordButton=button(content,"Record new shortcut",true,16) {
+            ShortcutRecorder.candidate=null; ShortcutRecorder.armed=true; updateRecorderVisibility(); updateRecorder()
+        }
+        saveButton=button(content,"Save shortcut",false) {
+            val chosen=ShortcutRecorder.candidate ?: return@button
+            val commit={ ShortcutConfig.save(prefs,chosen); show("home"); Toast.makeText(this,"Shortcut saved",Toast.LENGTH_SHORT).show() }
+            if(chosen==ShortcutConfig.default)commit() else AlertDialog.Builder(this).setTitle("Use ${chosen.label}?")
+                .setMessage("This combination may already type a symbol or control another app. TypeFocus will intercept it when active. Test it, or reset to Alt + Space if needed.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Save") { _,_->commit() }.show()
+        }
+        button(content,"Reset to Alt + Space",false) { ShortcutConfig.save(prefs,ShortcutConfig.default); show("home") }
+        caption(content,"Alt, Ctrl or Meta required. Shift can be added. Plain letters, Shift-only typing and common app-switch chords are protected. Some keyboard firmware may not expose certain combinations.",16)
+        ShortcutRecorder.onChange={ updateRecorder() }; updateRecorderVisibility(); updateRecorder()
+    }
+    private fun updateRecorder() {
+        val c=ShortcutRecorder.candidate
+        recordKeys?.let { keycaps(it,c ?: ShortcutConfig.get(prefs)) }
+        recordHint?.text=if(ShortcutRecorder.armed) "Waiting for your keys..." else if(c!=null) "Recorded | not yet saved" else "Current shortcut"
+        recordButton?.text=if(ShortcutRecorder.armed) "Waiting for keys..." else "Record new shortcut"
+        saveButton?.isEnabled=c!=null; saveButton?.alpha=if(c!=null)1f else .45f
+    }
+    private fun preferences() {
+        header("Preferences")
+        val toggles=card(content,p.surface,16,12)
+        toggle(toggles,"Enable focus shortcut","Turn off to let the shortcut pass through without focusing.",prefs.getBoolean(FocusService.CONSUME,false)) { prefs.edit().putBoolean(FocusService.CONSUME,it).apply() }
+        divider(toggles)
+        toggle(toggles,"Smart activation","Open search bars and collapsed composers when safe.",prefs.getBoolean(FocusService.OPENERS,false)) { prefs.edit().putBoolean(FocusService.OPENERS,it).apply() }
+        section("Appearance & feedback")
+        navigation(content,"Theme",when(prefs.getString(ShortcutConfig.THEME,"system")){"light"->"Light";"dark"->"Dark";else->"Follow system"}) {
+            choice("Appearance",arrayOf("Follow system","Light","Dark"),arrayOf("system","light","dark"),ShortcutConfig.THEME,"system") { recreate() }
+        }
+        navigation(content,"Haptic feedback",prefs.getString(ShortcutConfig.HAPTIC,"off")!!.replaceFirstChar { it.uppercase() }) {
+            choice("Haptic feedback",arrayOf("Off","Subtle","Standard"),arrayOf("off","subtle","standard"),ShortcutConfig.HAPTIC,"off") { show("preferences") }
+        }
+        caption(content,"A short pulse acknowledges your shortcut, even if no input is found. TypeFocus leaves unclear targets alone.",14)
+        section("Service")
+        navigation(content,"Accessibility settings") { openAccessibility() }
+    }
+    private fun choice(title:String,labels:Array<String>,values:Array<String>,key:String,default:String,done:()->Unit) {
+        AlertDialog.Builder(this).setTitle(title).setSingleChoiceItems(labels,values.indexOf(prefs.getString(key,default) ?: default)) { d,i-> prefs.edit().putString(key,values[i]).apply(); d.dismiss(); done() }.setNegativeButton("Cancel",null).show()
+    }
+    private data class AppRow(val pkg:String,val name:String)
+    private fun excluded() {
+        header("Excluded apps")
+        caption(content,"The chosen shortcut passes through unchanged when starting in an excluded app.",6)
+        val filter=EditText(this).apply { hint="Find an app"; textSize=15f; setTextColor(p.fg); setHintTextColor(p.muted); setSingleLine(true); inputType=InputType.TYPE_CLASS_TEXT; setPadding(dp(14),dp(12),dp(14),dp(12)); background=shape(p.surface,16) }; add(content,filter,12)
+        val pm=packageManager
+        val launcher=Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val found=try { pm.queryIntentActivities(launcher,0).map { AppRow(it.activityInfo.packageName,it.loadLabel(pm).toString()) } } catch(_: RuntimeException){emptyList()}
+        val saved=prefs.getStringSet(ShortcutConfig.EXCLUDED,emptySet()).orEmpty()
+        val rows=(found+saved.map { AppRow(it,it) }).distinctBy { it.pkg }.filter { it.pkg!=packageName }.sortedBy { it.name.lowercase() }
+        val list=column(); add(content,list,8)
+        fun update(q:String) {
+            list.removeAllViews(); val matching=rows.filter { it.name.contains(q,true) || it.pkg.contains(q,true) }
+            if(matching.isEmpty())caption(list,"No matching launchable apps.")
+            for(a in matching) toggle(list,a.name,a.pkg,a.pkg in prefs.getStringSet(ShortcutConfig.EXCLUDED,emptySet()).orEmpty()) { checked ->
+                val set=prefs.getStringSet(ShortcutConfig.EXCLUDED,emptySet()).orEmpty().toMutableSet(); if(checked)set.add(a.pkg) else set.remove(a.pkg)
+                prefs.edit().putStringSet(ShortcutConfig.EXCLUDED,set).apply()
+            }
+        }
+        filter.addTextChangedListener(object:TextWatcher { override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){}; override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){update(s?.toString().orEmpty())}; override fun afterTextChanged(s:Editable?){} })
+        update("")
+        caption(content,"Only launchable apps are listed. Exclusions apply to the app where the shortcut starts, not to a system search screen opened by it.",12)
+    }
+    private fun activityPage() {
+        header("Focus activity")
+        val panel=card(content,p.accent,18,12)
+        add(panel,text("NEWLY FOCUSED",12f,true,p.ink))
+        successText=text(prefs.getLong(FocusActivityStore.SUCCESS,0).toString(),42f,true,p.ink); add(panel,successText!!,8)
+        add(panel,text("Fewer reaches for the touchscreen.",14f,false,p.ink),6)
+        statsText=text("",16f,true); add(content,statsText!!,14)
+        caption(content,"Focus rate includes inputs that were already focused. History stays on your device.")
+        section("Recent activity")
+        val recent=FocusActivityStore.events(prefs)
+        if(recent.length()==0)caption(content,"No completed focus attempts yet.",8)
+        for(i in recent.length()-1 downTo maxOf(0,recent.length()-20)) recent.optJSONObject(i)?.let {
+            val pkg=it.optString("app"); val outcome=it.optString("outcome")
+            val c=card(content,p.surface,12,8); val line=row(); add(c,line)
+            val info=try { packageManager.getApplicationInfo(pkg,0) } catch(_:Exception){null}
+            val label=try { info?.let { packageManager.getApplicationLabel(it).toString() } ?: pkg } catch(_:Exception){pkg}
+            val icon=ImageView(this).apply {
+                setImageDrawable(try { info?.let { packageManager.getApplicationIcon(it) } ?: getDrawable(R.drawable.typefocus_mark) } catch(_:Exception){ getDrawable(R.drawable.typefocus_mark) })
+                contentDescription=null; importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            line.addView(icon,LinearLayout.LayoutParams(dp(36),dp(36)).apply { marginEnd=dp(12) })
+            val labels=column(); line.addView(labels,LinearLayout.LayoutParams(0,-2,1f))
+            add(labels,text(label,16f,true)); caption(labels,FocusActivityStore.friendly(outcome),4)
+            caption(labels,"${FocusActivityStore.time(it.optLong("at"))} | ${it.optLong("ms")} ms",4)
+        }
+        button(content,"Clear activity",false,16) { AlertDialog.Builder(this).setTitle("Clear local focus history?").setMessage("This resets counts and recent attempts, not your preferences.").setNegativeButton("Cancel",null).setPositiveButton("Clear") { _,_->FocusActivityStore.clear(prefs); show("activity") }.show() }
+    }
+    private fun diagnostics() {
+        header("Privacy & diagnostics")
+        val c=card(content,p.surface,16,12); add(c,text("Private by design",20f,true)); caption(c,"TypeFocus inspects the current interface only when you trigger your shortcut. No account, cloud or internet permission is required. Recent outcome records stay on your device.",8)
+        val detail=card(content,p.surface,16,12); add(detail,text("Latest result",16f,true)); liveResult=text("",13f,false,p.muted); add(detail,liveResult!!,8)
+        button(content,"Export diagnostic report",true,14) {
+            AlertDialog.Builder(this).setTitle("Export local diagnostics?").setMessage("The report contains shortcut settings, recent app package names, focus outcomes and timings. No message text or ordinary keystrokes. You choose where to save it.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Export") { _,_->
+                    pendingExport=FocusActivityStore.report(prefs)
+                    try { startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/plain").putExtra(Intent.EXTRA_TITLE,"TypeFocus-diagnostics.txt"),EXPORT) }
+                    catch(_:Exception){pendingExport=null; Toast.makeText(this,"No document picker available",Toast.LENGTH_LONG).show()}
+                }.show()
+        }
+        caption(content,"Report contains the last ${FocusActivityStore.LIMIT} completed attempts. Detailed structural failure logs are still available over ADB.",12)
+    }
+    override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?) {
+        super.onActivityResult(requestCode,resultCode,data)
+        if(requestCode!=EXPORT)return
+        val report=pendingExport; pendingExport=null
+        if(resultCode==RESULT_OK && report!=null) {
+            try { val uri=data?.data ?: error("No file"); val output=contentResolver.openOutputStream(uri,"wt") ?: error("No output"); output.use { it.write(report.toByteArray(Charsets.UTF_8)) }; Toast.makeText(this,"Report saved",Toast.LENGTH_SHORT).show() }
+            catch(_:Exception){Toast.makeText(this,"Could not save report",Toast.LENGTH_LONG).show()}
+        }
+    }
+    private fun testPage() {
+        header("Quick test")
+        caption(content,"Without touching the field below, press ${ShortcutConfig.get(prefs).label}. Then type a few words. Nothing you type here is saved.",8)
+        val edit=EditText(this).apply { hint="Start typing..."; inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE; minLines=2; isSaveEnabled=false; setTextColor(p.fg); setHintTextColor(p.muted); setPadding(dp(16),dp(16),dp(16),dp(16)); background=shape(p.surface,18,p.border) }; add(content,edit,14)
+        liveResult=text("",13f,false,p.muted); add(content,liveResult!!,14)
+    }
+    private fun refreshLive() {
+        if(!::p.isInitialized || (status==null && liveResult==null && statsText==null))return
+        val enabled=serviceEnabled(); val active=enabled && FocusService.connected && prefs.getBoolean(FocusService.CONSUME,false)
+        val paused=enabled && FocusService.connected && !prefs.getBoolean(FocusService.CONSUME,false)
+        status?.text=when { active->"Ready to type."; paused->"Focus paused."; enabled->"Reconnecting."; else->"Let's get you ready." }
+        statusDetail?.text=when { active->"TypeFocus is active. Your keyboard is ready."; paused->"Your shortcut is currently disabled."; enabled->"Accessibility is enabled, but the service is not connected."; else->"Enable accessibility access to use TypeFocus across your apps." }
+        statusActionKind=when { paused->"resume"; enabled->"troubleshoot"; else->"enable" }
+        statusAction?.apply { visibility=if(active)View.GONE else View.VISIBLE; text=when(statusActionKind){"resume"->"Resume focus";"troubleshoot"->"Accessibility settings";else->"Enable accessibility"} }
+        liveResult?.text="Shortcut hits: ${prefs.getInt(FocusService.HITS,0)}\nLast: ${prefs.getString(FocusService.LAST_RESULT,"None")}\nFocus: ${prefs.getString(FocusService.FOCUS_RESULT,"None")}"
+        val total=prefs.getLong(FocusActivityStore.TOTAL,0); val success=prefs.getLong(FocusActivityStore.SUCCESS,0); val already=prefs.getLong(FocusActivityStore.ALREADY,0)
+        val rate=if(total>0) "${kotlin.math.round((success+already)*100.0/total).toInt()}%" else "-"
+        successText?.text=success.toString()
+        statsText?.text="${prefs.getStringSet(FocusActivityStore.APPS,emptySet()).orEmpty().size} apps focused | $rate verified focus\n$total attempts | $already already focused | ${ (total-success-already).coerceAtLeast(0) } not verified"
+    }
+    companion object { private const val EXPORT=904 }
+}
