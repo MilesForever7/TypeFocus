@@ -225,12 +225,12 @@ class MainActivity : Activity() {
         navigation(content,"Excluded apps") { show("excluded") }
         navigation(content,"Focus activity") { show("activity") }
         navigation(content,"Privacy & diagnostics") { show("diagnostics") }
-        caption(content,"Less tapping. More typing.  |  v0.4.1",18).gravity=Gravity.CENTER
+        caption(content,"Less tapping. More typing.  |  v0.5.0",18).gravity=Gravity.CENTER
     }
     private fun openAccessibility() {
         if(serviceEnabled()) startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         else AlertDialog.Builder(this).setTitle("Allow TypeFocus to find text fields")
-            .setMessage("TypeFocus uses Android Accessibility to detect your chosen physical shortcut and inspect the current screen only when requested. It uses interface information to focus or open text inputs. It does not record ordinary typing or send screen content off-device. Enable TypeFocus in Android settings to continue.")
+            .setMessage("TypeFocus uses Android Accessibility to detect your chosen physical shortcut and inspect the current screen only when requested. It uses interface information to focus, open or release text inputs. It does not record ordinary typing or send screen content off-device. Enable TypeFocus in Android settings to continue.")
             .setNegativeButton("Not now",null).setPositiveButton("Open settings") { _,_->
                 prefs.edit().putBoolean(FocusService.CONSUME,true).putBoolean(FocusService.OPENERS,true).apply(); startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             }.show()
@@ -265,6 +265,8 @@ class MainActivity : Activity() {
         header("Preferences")
         val toggles=card(content,p.surface,16,12)
         toggle(toggles,"Enable focus shortcut","Turn off to let the shortcut pass through without focusing.",prefs.getBoolean(FocusService.CONSUME,false)) { prefs.edit().putBoolean(FocusService.CONSUME,it).apply() }
+        divider(toggles)
+        toggle(toggles,"Toggle input focus","Press the same shortcut again to leave a focused input when the app supports it.",prefs.getBoolean(FocusService.TOGGLE_FOCUS,true)) { prefs.edit().putBoolean(FocusService.TOGGLE_FOCUS,it).apply() }
         divider(toggles)
         toggle(toggles,"Smart activation","Open search bars and collapsed composers when safe.",prefs.getBoolean(FocusService.OPENERS,false)) { prefs.edit().putBoolean(FocusService.OPENERS,it).apply() }
         section("Appearance & feedback")
@@ -311,7 +313,7 @@ class MainActivity : Activity() {
         successText=text(prefs.getLong(FocusActivityStore.SUCCESS,0).toString(),42f,true,p.ink); add(panel,successText!!,8)
         add(panel,text("Fewer reaches for the touchscreen.",14f,false,p.ink),6)
         statsText=text("",16f,true); add(content,statsText!!,14)
-        caption(content,"Focus rate includes inputs that were already focused. History stays on your device.")
+        caption(content,"Verified actions include newly focused, already focused and released inputs. History stays on your device.")
         section("Recent activity")
         val recent=FocusActivityStore.events(prefs)
         if(recent.length()==0)caption(content,"No completed focus attempts yet.",8)
@@ -357,6 +359,7 @@ class MainActivity : Activity() {
     private fun testPage() {
         header("Quick test")
         caption(content,"Without touching the field below, press ${ShortcutConfig.get(prefs).label}. Then type a few words. Nothing you type here is saved.",8)
+        if(prefs.getBoolean(FocusService.TOGGLE_FOCUS,true)) caption(content,"Press the shortcut again to release input focus. Check that your draft remains.",8)
         val edit=EditText(this).apply { hint="Start typing..."; inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE; minLines=2; isSaveEnabled=false; setTextColor(p.fg); setHintTextColor(p.muted); setPadding(dp(16),dp(16),dp(16),dp(16)); background=shape(p.surface,18,p.border) }; add(content,edit,14)
         liveResult=text("",13f,false,p.muted); add(content,liveResult!!,14)
     }
@@ -370,9 +373,10 @@ class MainActivity : Activity() {
         statusAction?.apply { visibility=if(active)View.GONE else View.VISIBLE; text=when(statusActionKind){"resume"->"Resume focus";"troubleshoot"->"Accessibility settings";else->"Enable accessibility"} }
         liveResult?.text="Shortcut hits: ${prefs.getInt(FocusService.HITS,0)}\nLast: ${prefs.getString(FocusService.LAST_RESULT,"None")}\nFocus: ${prefs.getString(FocusService.FOCUS_RESULT,"None")}"
         val total=prefs.getLong(FocusActivityStore.TOTAL,0); val success=prefs.getLong(FocusActivityStore.SUCCESS,0); val already=prefs.getLong(FocusActivityStore.ALREADY,0)
-        val rate=if(total>0) "${kotlin.math.round((success+already)*100.0/total).toInt()}%" else "-"
+        val released=prefs.getLong(FocusActivityStore.RELEASED,0)
+        val rate=if(total>0) "${kotlin.math.round((success+already+released)*100.0/total).toInt()}%" else "-"
         successText?.text=success.toString()
-        statsText?.text="${prefs.getStringSet(FocusActivityStore.APPS,emptySet()).orEmpty().size} apps focused | $rate verified focus\n$total attempts | $already already focused | ${ (total-success-already).coerceAtLeast(0) } not verified"
+        statsText?.text="${prefs.getStringSet(FocusActivityStore.APPS,emptySet()).orEmpty().size} apps focused | $rate verified actions\n$total attempts | $already already focused | $released released | ${ (total-success-already-released).coerceAtLeast(0) } not verified"
     }
     companion object { private const val EXPORT=904 }
 }
