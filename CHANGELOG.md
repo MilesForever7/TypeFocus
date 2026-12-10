@@ -1,5 +1,11 @@
 ﻿# Changelog
 
+## v0.5.1 (Observer; local development only)
+- Separate debug application ID `com.typefocus.app.observer`.
+- Per-attempt Smart Send decision, scan timing, editor metadata and rejection flags.
+- Bounded read-only post-decision snapshots for failed Send target resolution; no raw text, hints, content descriptions or draft lengths logged.
+- No changes to Smart Send action policy or original focus engine. Local validation pending.
+
 ## v0.5.0 (Smart Send preview)
 - Independent configurable Send chord, default Alt+Enter; opt-in Smart Send.
 - Native newline insertion with composition and context checks on API 33+.

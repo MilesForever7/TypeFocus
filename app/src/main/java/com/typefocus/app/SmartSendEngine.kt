@@ -14,6 +14,7 @@ import kotlin.math.max
 /** One explicit key-down transaction. No global Back, synthetic Enter, gestures or text replacement. */
 @Suppress("DEPRECATION")
 internal class SmartSendEngine(private val service:AccessibilityService,private val report:(String)->Unit) {
+    private val observer=SmartSendObserver(service)
     private fun action(n:Node,id:Int)=n.actionList.any { it.id==id }
     private fun editor(n:Node)=n.isEditable || action(n,Node.ACTION_SET_TEXT)
     private fun same(n:Node,r:Node)=n.windowId==r.windowId && n.packageName==r.packageName
@@ -47,18 +48,21 @@ internal class SmartSendEngine(private val service:AccessibilityService,private 
         return dx<=120*density && dy<=64*density
     }
     private data class Scan(val nodes:List<Node>,val complete:Boolean)
-    private fun scan(r:Node,field:Rect,deadline:Long):Scan {
+    private fun scan(r:Node,field:Rect,deadline:Long,trace:SmartSendObserver.Attempt):Scan {
+        val scanStarted=SystemClock.uptimeMillis()
+        var visited=0
+        var limit="none"
         val owned=ArrayList<Node>(); val queue=ArrayDeque<Node>(); val hits=ArrayList<Node>()
         val first=Node.obtain(r); owned.add(first); queue.add(first)
         var complete=true
         try {
             while(queue.isNotEmpty()) {
-                if(SystemClock.uptimeMillis()>=deadline) { complete=false; break }
-                val n=queue.removeFirst()
+                if(SystemClock.uptimeMillis()>=deadline) { complete=false; limit="time"; break }
+                val n=queue.removeFirst(); visited++
                 if(!same(n,r) || !n.isVisibleToUser) continue
                 if(target(n) && near(n,field) && hits.none { it==n }) hits.add(Node.obtain(n))
                 for(i in 0 until n.childCount) {
-                    if(owned.size>=650 || SystemClock.uptimeMillis()>=deadline) { complete=false; break }
+                    if(owned.size>=650 || SystemClock.uptimeMillis()>=deadline) { complete=false; limit=if(owned.size>=650) "nodes" else "time"; break }
                     val child=n.getChild(i) ?: continue
                     owned.add(child); queue.add(child)
                 }
@@ -66,9 +70,11 @@ internal class SmartSendEngine(private val service:AccessibilityService,private 
             }
             return Scan(hits,complete)
         } catch(e:RuntimeException) { hits.forEach { it.recycle() }; throw e }
-        finally { owned.forEach { it.recycle() } }
+        finally {
+            trace.scan="visited=$visited queued=${owned.size} complete=$complete limit=$limit hits=${hits.size} ms=${SystemClock.uptimeMillis()-scanStarted}"
+            owned.forEach { it.recycle() }
+        }
     }
-    private fun finish(result:String,consume:Boolean=true):Boolean { report(result); return consume }
     private fun current(r:Node,f:Node):Boolean {
         val now=root() ?: return false
         try {
@@ -79,17 +85,20 @@ internal class SmartSendEngine(private val service:AccessibilityService,private 
     }
     private fun nonempty(f:Node)=!f.isShowingHintText && !f.text.isNullOrBlank()
     fun handle(send:Boolean,excluded:Set<String>):Boolean {
+        val trace=observer.begin(send)
+        fun finish(result:String,consume:Boolean=true):Boolean { trace.outcome=result; trace.consumed=consume; report(result); return consume }
         var protect=false
         try {
-            val r=root() ?: return if(send) finish("SEND BLOCKED: no application window") else false
+            val r=root() ?: return if(send) finish("SEND BLOCKED: no application window") else trace.pass("no application window")
             try {
                 val pkg=r.packageName?.toString().orEmpty()
-                if(pkg.isBlank() || pkg in excluded) return false
+                trace.pkg=pkg
+                if(pkg.isBlank() || pkg in excluded) return trace.pass("excluded or unknown app")
                 val f=r.findFocus(Node.FOCUS_INPUT)
-                if(f==null) return if(send) finish("SEND BLOCKED: no focused editor") else false
+                if(f==null) return if(send) finish("SEND BLOCKED: no focused editor") else trace.pass("no focused editor")
                 try {
                     if(!same(f,r) || !f.isFocused || !f.isVisibleToUser || !f.isEnabled || !editor(f) || f.isPassword || sensitive(f.inputType))
-                        return if(send) finish("SEND BLOCKED: protected or unsupported editor") else false
+                        return if(send) finish("SEND BLOCKED: protected or unsupported editor") else trace.pass("protected or unsupported editor")
                     val hint=f.hintText?.toString().orEmpty()
                     val id=f.viewIdResourceName.orEmpty()
                     val method=if(Build.VERSION.SDK_INT>=33) service.inputMethod as? SmartInputMethod else null
@@ -97,21 +106,33 @@ internal class SmartSendEngine(private val service:AccessibilityService,private 
                     val info=method?.currentInputEditorInfo?.takeIf { it.packageName==pkg }
                     val imeAction=info?.imeOptions?.and(EditorInfo.IME_MASK_ACTION)
                     val excludedField=SmartSendPolicy.searchOrSensitive(hint,id) || imeAction==EditorInfo.IME_ACTION_SEARCH || (info!=null && sensitive(info.inputType))
-                    if(excludedField) return if(send) finish("SEND BLOCKED: search or protected field") else false
+                    if(excludedField) return if(send) finish("SEND BLOCKED: search or protected field") else trace.pass("search or protected field")
                     val multi=multiline(info?.inputType ?: f.inputType)
                     val composer=SmartSendPolicy.composer(hint,id)
                     val explicit=imeAction==EditorInfo.IME_ACTION_SEND
+                    trace.editor="class=${SmartSendObserver.safeClass(f)} id=${SmartSendObserver.safeId(f)} nodeType=${f.inputType} imeType=${info?.inputType} imeAction=$imeAction multi=$multi composer=$composer explicitSend=$explicit imeStarted=${method?.currentInputStarted} compositionClear=${method?.compositionClear} draft=${nonempty(f)}"
                     protect=SmartSendPolicy.protect(multi,composer,explicit,false,false)
                     val bounds=Rect(); f.getBoundsInScreen(bounds)
                     // A known multiline/editor context needs no tree traversal for ordinary Enter.
-                    val found=if(send || !protect) scan(r,bounds,SystemClock.uptimeMillis()+140L) else Scan(emptyList(),true)
+                    val found=if(send || !protect) scan(r,bounds,SystemClock.uptimeMillis()+140L,trace) else Scan(emptyList(),true)
                     try {
                         val nearby=found.nodes.isNotEmpty()
                         protect=SmartSendPolicy.protect(multi,composer,explicit,nearby,false)
-                        if(!send && !protect) return false
+                        trace.gates="protect=$protect nearby=$nearby complete=${found.complete} targets=${found.nodes.size} enabled=${found.nodes.singleOrNull()?.isEnabled} draft=${nonempty(f)} composerEvidence=${composer || explicit || multi || nearby}"
+                        if(!send && !protect) return trace.pass("not a recognized composer")
                         if(send) {
-                            if(!SmartSendPolicy.maySend(found.complete,found.nodes.size,found.nodes.singleOrNull()?.isEnabled==true,nonempty(f),composer || explicit || multi || nearby))
+                            if(!SmartSendPolicy.maySend(found.complete,found.nodes.size,found.nodes.singleOrNull()?.isEnabled==true,nonempty(f),composer || explicit || multi || nearby)) {
+                                trace.reasons=buildList {
+                                    if(!found.complete) add("incomplete_scan")
+                                    if(found.nodes.isEmpty()) add("no_direct_target")
+                                    if(found.nodes.size>1) add("ambiguous_targets")
+                                    if(found.nodes.singleOrNull()?.isEnabled==false) add("disabled_target")
+                                    if(!nonempty(f)) add("empty_or_hint_draft")
+                                    if(!(composer || explicit || multi || nearby)) add("no_composer_evidence")
+                                }.joinToString(",")
+                                observer.schedule(trace,r,f,bounds)
                                 return finish("SEND BLOCKED: empty, ambiguous, disabled or incomplete target")
+                            }
                             val n=found.nodes.single()
                             if(!current(r,f) || !f.refresh() || !nonempty(f) || !n.refresh() || !same(n,r) || !n.isEnabled || !target(n) || !near(n,bounds))
                                 return finish("SEND BLOCKED: target changed")
@@ -129,6 +150,7 @@ internal class SmartSendEngine(private val service:AccessibilityService,private 
                     } finally { found.nodes.forEach { it.recycle() } }
                 } finally { f.recycle() }
             } finally { r.recycle() }
-        } catch(_:RuntimeException) { return if(send || protect) finish(if(send) "SEND BLOCKED: platform error" else "ENTER BLOCKED: platform error") else false }
+        } catch(e:RuntimeException) { trace.error=e.javaClass.simpleName; return if(send || protect) finish(if(send) "SEND BLOCKED: platform error" else "ENTER BLOCKED: platform error") else trace.pass("platform error") }
+        finally { observer.end(trace) }
     }
 }
