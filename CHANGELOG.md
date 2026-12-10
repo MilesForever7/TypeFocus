@@ -1,5 +1,11 @@
 ﻿# Changelog
 
+## v0.6.1 (X-Ray prototype; normal TypeFocus package)
+- Opt-in Alt+Fn (verified scan 251, delivered keycode 113, live Alt meta) toggles a non-touchable accessibility label overlay.
+- Bounded foreground application scan, unique A–Z labels, native ACTION_CLICK, fresh node/window verification, event-driven refresh only while active.
+- Back/Escape or Alt+Fn exits; existing Focus/Send chords dismiss X-Ray and retain priority. Selecting an editable control returns to typing.
+- No new permissions, package-specific app rules, gesture fallback or background polling. 26 labels max; unsupported, protected, cross-app or incomplete surfaces fail closed. Local compilation/device validation pending.
+
 ## v0.6.0 (X-Ray key probe; normal TypeFocus package)
 - Temporary opt-in diagnostics for Alt and candidate Fn events reaching AccessibilityService.onKeyEvent; observe and explicit consume tests, 30 seconds, own activity only.
 - Disarm on timeout, navigation, focus loss, activity/service teardown or manual stop. No ordinary key logging or text collection.

@@ -27,6 +27,15 @@ class FocusService : AccessibilityService() {
     private var started = 0L
     private var origin = ""
     private var cachedChord=ShortcutConfig.default
+    private val xray by lazy { XRayController(this) { active -> updateXRayEvents(active) } }
+    private fun updateXRayEvents(active:Boolean) {
+        val info=serviceInfo ?: return
+        val mask=AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or AccessibilityEvent.TYPE_WINDOWS_CHANGED or
+            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED or AccessibilityEvent.TYPE_VIEW_SCROLLED or
+            AccessibilityEvent.TYPE_VIEW_CLICKED or AccessibilityEvent.TYPE_VIEW_FOCUSED
+        val wanted=if(active) info.eventTypes or mask else AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+        if(info.eventTypes!=wanted) { info.eventTypes=wanted; serviceInfo=info }
+    }
     private val smart by lazy { SmartSendEngine(this) { result ->
         prefs.edit().putString(SEND_RESULT,result).apply()
         Log.i(TAG,"Smart Send: $result")
@@ -49,6 +58,7 @@ class FocusService : AccessibilityService() {
         if(key == ShortcutConfig.KEY || key == ShortcutConfig.MODS) cachedChord=ShortcutConfig.get(prefs)
         if(key == CONSUME || key == ShortcutConfig.EXCLUDED || key == ShortcutConfig.KEY || key == ShortcutConfig.MODS || key == SMART_SEND || key == ShortcutConfig.SEND_KEY || key == ShortcutConfig.SEND_MODS) onInterrupt()
         if(key == SMART_SEND) updateInputMethodFlag()
+        if(key == XRAY_ENABLED) xray.stop("preference changed")
     }
     override fun onServiceConnected() {
         super.onServiceConnected(); ShortcutConfig.migrate(prefs); consumed.clear(); onInterrupt()
@@ -58,10 +68,10 @@ class FocusService : AccessibilityService() {
         connected = true
         updateInputMethodFlag()
         prefs.edit().putLong(CONNECTION_CHANGED,SystemClock.elapsedRealtime()).apply()
-        Log.i(TAG,"Service connected; v0.6.0 X-Ray Key Probe; configurable key filtering requested")
+        Log.i(TAG,"Service connected; v0.6.1 X-Ray Prototype; configurable key filtering requested")
     }
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) { /* on-demand only */ }
-    override fun onInterrupt() { pendingFocus?.let { main.removeCallbacks(it) }; pendingFocus=null; pendingHaptic?.let { main.removeCallbacks(it) }; pendingHaptic=null; engine.cancel() }
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) { if(event!=null) xray.onEvent(event) }
+    override fun onInterrupt() { xray.stop("interrupted"); pendingFocus?.let { main.removeCallbacks(it) }; pendingFocus=null; pendingHaptic?.let { main.removeCallbacks(it) }; pendingHaptic=null; engine.cancel() }
     override fun onDestroy() {
         XRayKeyProbe.disarm("service stopped")
         connected=false; prefs.unregisterOnSharedPreferenceChangeListener(prefListener)
@@ -107,6 +117,22 @@ class FocusService : AccessibilityService() {
             return false
         }
         val chord=cachedChord
+        val down=event.action==KeyEvent.ACTION_DOWN && event.repeatCount==0
+        val sendChord=prefs.getBoolean(SMART_SEND,false) && ShortcutConfig.getSend(prefs).matches(event)
+        // Preserve configured Focus/Send chords even inside X-Ray.
+        if(down && (chord.matches(event) || sendChord)) xray.stop("existing shortcut")
+        else if(down && prefs.getBoolean(XRAY_ENABLED,false) &&
+            XRayPolicy.trigger(event.scanCode,event.keyCode,event.isAltPressed,event.isShiftPressed,event.isMetaPressed) &&
+            event.device?.isExternal==false) {
+            val wasActive=xray.active
+            onInterrupt()
+            if(!wasActive) xray.start(prefs.getStringSet(ShortcutConfig.EXCLUDED,emptySet()).orEmpty())
+            consumed.consume(event)
+            return true
+        } else if(xray.active && down) {
+            val handled=xray.key(event)
+            if(handled) { consumed.consume(event); return true }
+        }
         // Focus keeps its original precedence, timing and implementation.
         if(!chord.matches(event)) {
             if(!prefs.getBoolean(SMART_SEND,false) || event.action!=KeyEvent.ACTION_DOWN || event.repeatCount!=0) return false
@@ -164,6 +190,7 @@ class FocusService : AccessibilityService() {
         const val ALT_ENTER="enable_alt_enter"
         const val OPENERS="experimental_openers"
         const val SMART_SEND="smart_send_v05"
+        const val XRAY_ENABLED="xray_enabled_v061"
         const val SEND_RESULT="smart_send_result_v05"
         const val FOCUS_RESULT="focus_result"
         const val LAST_RESULT="last_result"
