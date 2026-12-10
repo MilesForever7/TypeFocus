@@ -19,12 +19,41 @@ internal class SmartSendEngine(private val service:AccessibilityService,private 
     private fun action(n:Node,id:Int)=n.actionList.any { it.id==id }
     private fun editor(n:Node)=n.isEditable || action(n,Node.ACTION_SET_TEXT)
     private fun same(n:Node,r:Node)=n.windowId==r.windowId && n.packageName==r.packageName
+    private fun surface(type:Int)=when(type) {
+        Window.TYPE_APPLICATION -> SendSurface.APPLICATION
+        Window.TYPE_SYSTEM -> SendSurface.SYSTEM
+        Window.TYPE_INPUT_METHOD -> SendSurface.INPUT_METHOD
+        else -> SendSurface.OTHER
+    }
+    private fun windowSurface(r:Node):SendSurface {
+        val w=r.window ?: return SendSurface.OTHER
+        return try { if(w.isFocused) surface(w.type) else SendSurface.OTHER } finally { w.recycle() }
+    }
+    /** Route to the keyboard-focused surface, never to another app behind a visible overlay. */
     private fun root():Node? {
-        val r=service.rootInActiveWindow ?: return null
-        val w=r.window
-        val ok=try { w!=null && w.type==Window.TYPE_APPLICATION } finally { w?.recycle() }
-        if(ok) return r
-        r.recycle(); return null
+        val active=service.rootInActiveWindow
+        if(active!=null) {
+            val w=active.window
+            val route=try {
+                SmartSendPolicy.windowRoute(w?.let { surface(it.type) } ?: SendSurface.OTHER,w?.isFocused==true)
+            } finally { w?.recycle() }
+            if(route==SendWindowRoute.ACTIVE) return active
+            active.recycle()
+            if(route!=SendWindowRoute.FOCUSED) return null
+        }
+        // No active root, or the keyboard itself was touched. Require exactly one
+        // input-focused window, not merely an active or accessibility-focused window.
+        val all=service.windows
+        try {
+            val focused=all.filter { it.isFocused }
+            if(focused.size!=1) return null
+            val w=focused.single()
+            if(SmartSendPolicy.windowRoute(surface(w.type),true)!=SendWindowRoute.ACTIVE) return null
+            val r=w.root ?: return null
+            if(r.windowId==w.id) return r
+            r.recycle()
+            return null
+        } finally { all.forEach { it.recycle() } }
     }
     private fun sensitive(type:Int):Boolean {
         val cls=type and InputType.TYPE_MASK_CLASS
@@ -109,7 +138,7 @@ internal class SmartSendEngine(private val service:AccessibilityService,private 
      * branches. A label and its action may be up to three levels apart in either direction.
      * Stop at the nearest level with exact send evidence, including unresolved evidence.
      */
-    private fun scan(r:Node,f:Node,field:Rect,deadline:Long,maxLevels:Int):Scan {
+    private fun scan(r:Node,f:Node,field:Rect,deadline:Long,maxLevels:Int,sharedSurface:Boolean):Scan {
         val started=SystemClock.uptimeMillis()
         val owned=ArrayList<Node>()
         val entries=ArrayList<Entry>()
@@ -142,6 +171,9 @@ internal class SmartSendEngine(private val service:AccessibilityService,private 
                 if(parent==null) { limit="hierarchy"; break }
                 owned.add(parent)
                 if(!same(parent,r) || !parent.isVisibleToUser || parent==branch) { limit="hierarchy"; break }
+                // Shared system surfaces may host several unrelated composers. Never
+                // expand through a scrollable collection to reach another notification.
+                if(sharedSurface && history(parent)) { limit="surface_boundary"; break }
                 levels++
                 var foundBranch=false
                 for(i in 0 until parent.childCount) {
@@ -157,9 +189,14 @@ internal class SmartSendEngine(private val service:AccessibilityService,private 
                     val entry=entries[index]
                     val n=entry.node
                     visited++
-                    if(!same(n,r) || !n.isVisibleToUser || editor(n) || history(n)) continue
+                    if(!same(n,r) || !n.isVisibleToUser) continue
                     val b=bounds(n)
                     if(!b.isEmpty && !near(b,field)) continue
+                    if(editor(n)) {
+                        if(sharedSurface) { limit="competing_editor"; break }
+                        continue
+                    }
+                    if(history(n)) continue
                     active.add(index)
                     if(signal(n,field)) signals.add(index)
                     for(i in 0 until n.childCount) {
@@ -241,16 +278,24 @@ internal class SmartSendEngine(private val service:AccessibilityService,private 
         fun finish(result:String,consume:Boolean=true):Boolean { trace.outcome=result; trace.consumed=consume; report(result); return consume }
         var protect=false
         try {
-            val r=root() ?: return if(send) finish("SEND BLOCKED: no application window") else trace.pass("no application window")
+            val r=root() ?: return if(send) finish("SEND BLOCKED: no verified focused window") else trace.pass("no verified focused window")
             try {
+                val surface=windowSurface(r)
+                if(surface!=SendSurface.APPLICATION && surface!=SendSurface.SYSTEM)
+                    return if(send) finish("SEND BLOCKED: window changed") else trace.pass("window changed")
+                val sharedSurface=surface==SendSurface.SYSTEM
                 val pkg=r.packageName?.toString().orEmpty()
                 trace.pkg=pkg
                 if(pkg.isBlank() || pkg in excluded) return trace.pass("excluded or unknown app")
+                // A shared system UI may host another app's reply. Without notification
+                // access we cannot prove its originating package respects app exclusions.
+                if(sharedSurface && excluded.isNotEmpty())
+                    return if(send) finish("SEND BLOCKED: hosted editor ownership unverified") else trace.pass("hosted editor ownership unverified")
                 val f=r.findFocus(Node.FOCUS_INPUT)
                 if(f==null) return if(send) finish("SEND BLOCKED: no focused editor") else trace.pass("no focused editor")
                 try {
                     val rejected=rejection(f,r)
-                    trace.editor="class="+SmartSendObserver.safeClass(f)+" id="+SmartSendObserver.safeId(f)+" nodeType="+f.inputType
+                    trace.editor="surface="+surface.name+" class="+SmartSendObserver.safeClass(f)+" id="+SmartSendObserver.safeId(f)+" nodeType="+f.inputType
                     if(rejected.isNotEmpty()) {
                         trace.reasons=rejected.joinToString(",")
                         return if(send) finish("SEND BLOCKED: protected or unsupported editor") else trace.pass("protected or unsupported editor")
@@ -296,12 +341,14 @@ internal class SmartSendEngine(private val service:AccessibilityService,private 
                     // A single bounded read-only recovery, never a second action. The budget
                     // is cooperative; individual Android IPC calls can exceed it.
                     val hardDeadline=trace.start+350L
-                    var found=scan(r,f,field,minOf(SystemClock.uptimeMillis()+180L,hardDeadline),8)
+                    val localLevels=if(sharedSurface) 4 else 8
+                    val recoveryLevels=if(sharedSurface) 4 else 12
+                    var found=scan(r,f,field,minOf(SystemClock.uptimeMillis()+180L,hardDeadline),localLevels,sharedSurface)
                     var stats="local "+found.stats
                     try {
-                        val recover=found.limit=="time" || (found.complete && found.signals==0 && !found.rootReached && !explicit)
+                        val recover=found.limit=="time" || (!sharedSurface && found.complete && found.signals==0 && !found.rootReached && !explicit)
                         if(recover && SystemClock.uptimeMillis()<hardDeadline && current(r,f)) {
-                            val next=scan(r,f,field,hardDeadline,12)
+                            val next=scan(r,f,field,hardDeadline,recoveryLevels,sharedSurface)
                             found.close()
                             found=next
                             stats+=" | recovery "+found.stats
@@ -316,14 +363,14 @@ internal class SmartSendEngine(private val service:AccessibilityService,private 
                                 if(found.unresolved>0) add("unresolved_or_conflicting_signal")
                                 if(found.hits.size>1) add("ambiguous_targets")
                             }.joinToString(",")
-                            observer.schedule(trace,r,f,field)
+                            if(!sharedSurface) observer.schedule(trace,r,f,field)
                             return finish("SEND BLOCKED: incomplete or ambiguous target")
                         }
                         if(found.hits.size==1) {
                             val hit=found.hits.single()
                             if(!evidence || !hit.node.isEnabled || !hit.witness.isEnabled) {
                                 trace.reasons="disabled_target_or_no_composer_evidence"
-                                observer.schedule(trace,r,f,field)
+                                if(!sharedSurface) observer.schedule(trace,r,f,field)
                                 return finish("SEND BLOCKED: disabled target or unverified composer")
                             }
                             if(SystemClock.uptimeMillis()>=hardDeadline || !current(r,f) || !f.refresh() || !nonempty(f) ||
@@ -335,7 +382,9 @@ internal class SmartSendEngine(private val service:AccessibilityService,private 
                         }
                         // No visible semantic target: only an explicitly advertised native SEND
                         // action is eligible. Never substitute DONE, GO, SEARCH or raw Enter.
-                        if(found.signals==0 && explicit && Build.VERSION.SDK_INT>=33 && method!=null && info!=null) {
+                        // Shared surfaces require a verified local control; do not delegate
+                        // to a hosted editor action whose recipient cannot be inspected.
+                        if(!sharedSurface && found.signals==0 && explicit && Build.VERSION.SDK_INT>=33 && method!=null && info!=null) {
                             if(!method.currentInputStarted || !method.compositionClear || method.session!=session ||
                                 SystemClock.uptimeMillis()>=hardDeadline || !current(r,f) || !f.refresh() || !nonempty(f) || bounds(f)!=field)
                                 return finish("SEND BLOCKED: native editor state unverified")
@@ -350,7 +399,7 @@ internal class SmartSendEngine(private val service:AccessibilityService,private 
                             return finish("SEND REQUESTED: native IME action")
                         }
                         trace.reasons="no_semantic_target"
-                        observer.schedule(trace,r,f,field)
+                        if(!sharedSurface) observer.schedule(trace,r,f,field)
                         return finish("SEND BLOCKED: no verified Send control")
                     } finally { found.close() }
                 } finally { f.recycle() }

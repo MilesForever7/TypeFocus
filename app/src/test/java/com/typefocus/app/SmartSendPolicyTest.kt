@@ -2,6 +2,23 @@ package com.typefocus.app
 import org.junit.Assert.*
 import org.junit.Test
 class SmartSendPolicyTest {
+    @Test fun windowRouting() {
+        assertEquals(SendWindowRoute.ACTIVE,SmartSendPolicy.windowRoute(SendSurface.APPLICATION,true))
+        assertEquals(SendWindowRoute.ACTIVE,SmartSendPolicy.windowRoute(SendSurface.SYSTEM,true))
+        assertEquals(SendWindowRoute.BLOCK,SmartSendPolicy.windowRoute(SendSurface.APPLICATION,false))
+        assertEquals(SendWindowRoute.BLOCK,SmartSendPolicy.windowRoute(SendSurface.SYSTEM,false))
+        assertEquals(SendWindowRoute.FOCUSED,SmartSendPolicy.windowRoute(SendSurface.INPUT_METHOD,false))
+        assertEquals(SendWindowRoute.FOCUSED,SmartSendPolicy.windowRoute(SendSurface.INPUT_METHOD,true))
+        assertEquals(SendWindowRoute.BLOCK,SmartSendPolicy.windowRoute(SendSurface.OTHER,true))
+        assertEquals(SendWindowRoute.BLOCK,SmartSendPolicy.windowRoute(SendSurface.OTHER,false))
+    }
+    @Test fun hostedComposerSemantics() {
+        assertTrue(SmartSendPolicy.sendControl("","example:id/remote_input_send"))
+        assertTrue(SmartSendPolicy.sendControl("Send reply",""))
+        assertTrue(SmartSendPolicy.composer("","example:id/remote_input_text"))
+        assertFalse(SmartSendPolicy.sendControl("Reply","example:id/remote_input_send"))
+        assertFalse(SmartSendPolicy.sendControl("Send money","example:id/remote_input_send"))
+    }
     @Test fun explicitSendOnly() {
         for(s in listOf("Send","Send message","Send prompt","Post comment")) assertTrue(SmartSendPolicy.sendControl(s,""))
         for(s in listOf("Send money","Send feedback","Send to","Submit","Done","Search","Delete","Send later","Forward","Share")) assertFalse(SmartSendPolicy.sendControl(s,"send_button"))

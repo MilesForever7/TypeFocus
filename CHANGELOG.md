@@ -1,5 +1,12 @@
 ﻿# Changelog
 
+## v0.5.3 (Universal Surfaces; local preview)
+- Route Smart Send to a verified input-focused application or system window; allow keyboard-window routing only to a unique focused eligible window. Never select an unfocused background app or click an IME/overlay control.
+- Shared surfaces: keep resolution inside a bounded local hierarchy, reject nearby competing editors and collection boundaries, require a verified native Send control, and skip broad observer snapshots.
+- Recognize generic remote-input composer and Send semantics without package-specific app branches or new permissions.
+- Fail closed for shared system surfaces when app exclusions are configured, because hosted editor ownership is not available through the window package alone.
+- Retain v0.5.2 Enter policy, focus engine, shortcut settings and Observer debug package. Compilation and device validation pending.
+
 ## v0.5.2 (Semantic Send; local development only)
 - Composer-first sibling-branch scan with one bounded read-only recovery.
 - Resolve exact Send labels to compact clickable ancestors or descendants; deduplicate by action node.

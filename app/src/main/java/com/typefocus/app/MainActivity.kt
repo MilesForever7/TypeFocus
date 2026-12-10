@@ -232,7 +232,7 @@ class MainActivity : Activity() {
         navigation(content,"Excluded apps") { show("excluded") }
         navigation(content,"Focus activity") { show("activity") }
         navigation(content,"Privacy & diagnostics") { show("diagnostics") }
-        caption(content,"Less tapping. More typing.  |  v0.5.2 Semantic Send",18).gravity=Gravity.CENTER
+        caption(content,"Less tapping. More typing.  |  v0.5.3 Universal Surfaces",18).gravity=Gravity.CENTER
     }
     private fun openAccessibility() {
         if(serviceEnabled()) startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
