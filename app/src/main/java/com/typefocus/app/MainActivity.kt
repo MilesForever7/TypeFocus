@@ -233,7 +233,7 @@ class MainActivity : Activity() {
         navigation(content,"Excluded apps") { show("excluded") }
         navigation(content,"Focus activity") { show("activity") }
         navigation(content,"Privacy & diagnostics") { show("diagnostics") }
-        caption(content,"Less tapping. More typing.  |  v0.6.3 X-Ray",18).gravity=Gravity.CENTER
+        caption(content,"Less tapping. More typing.  |  v0.6.4 X-Ray",18).gravity=Gravity.CENTER
     }
     private fun openAccessibility() {
         if(serviceEnabled()) startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
@@ -282,7 +282,7 @@ class MainActivity : Activity() {
         toggle(toggles,"Smart activation","Open search bars and collapsed composers when safe.",prefs.getBoolean(FocusService.OPENERS,false)) { prefs.edit().putBoolean(FocusService.OPENERS,it).apply() }
         divider(toggles)
         toggle(toggles,"Smart Send","Enter requests a newline in eligible multiline editors; ${ShortcutConfig.getSend(prefs).label} requests Send. Unsupported or ambiguous targets are skipped.",prefs.getBoolean(FocusService.SMART_SEND,false)) { prefs.edit().putBoolean(FocusService.SMART_SEND,it).apply() }
-        toggle(toggles,"X-Ray Mode (preview)","Alt + Fn shows essential controls. Press a letter to click, Tab for extended controls, Back or Alt + Fn to exit.",prefs.getBoolean(FocusService.XRAY_ENABLED,false)) { prefs.edit().putBoolean(FocusService.XRAY_ENABLED,it).apply() }
+        toggle(toggles,"X-Ray Mode (preview)","Alt + Fn shows relevant controls and skips repetitive content where possible. Press a letter to click, Tab for extended controls, Back or Alt + Fn to exit.",prefs.getBoolean(FocusService.XRAY_ENABLED,false)) { prefs.edit().putBoolean(FocusService.XRAY_ENABLED,it).apply() }
         navigation(content,"X-Ray label style",when(prefs.getString(FocusService.XRAY_THEME,"auto")){"peach"->"Peach";"mono"->"Monochrome";else->"Auto"}) {
             choice("X-Ray label style",arrayOf("Auto (system light/dark)","Monochrome","Peach"),arrayOf("auto","mono","peach"),FocusService.XRAY_THEME,"auto") { show("preferences") }
         }

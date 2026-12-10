@@ -1,5 +1,12 @@
 ﻿# Changelog
 
+## v0.6.4 (Contextual X-Ray; normal TypeFocus package)
+- Carry structural collection ancestry through the bounded scan. Essential suppresses explicitly identified content items, repeated comment rows, picker tiles and media grids when hierarchy and geometry support the inference; retain editable targets and functional controls outside content rows.
+- Keep broad conversation row actions and omit redundant secondary image targets when a row action exists. Avoid blanket suppression of a whole comments/picker surface.
+- Use the full alphabet as a safety ceiling rather than an 18-label Essential quota. If no essential targets remain, keep the session available for Tab to Extended. Extended bypasses contextual omissions, retaining existing geometry/action safeguards.
+- Recognize generic functional roles using class and short semantic metadata; no package-specific conditions. Auto/Mono/Peach appearance, resolution handling and native click validation unchanged.
+- Added synthetic classifier tests and expanded real-device matrix (WhatsApp, Instagram, OpenBubbles, ChatGPT, Chrome). Device validation pending.
+
 ## v0.6.3 (X-Ray precision; normal TypeFocus package)
 - Essential view prioritizes editors, buttons and meaningful controls, up to 18 labels. Plain Tab toggles Extended (up to 26) while X-Ray is active; original chords retain precedence.
 - Tighter owner-bound corner placement, descendant visual anchors and conservative centred glyph estimates for padded icon hit boxes. Omit ambiguous placements; native click validation unchanged.

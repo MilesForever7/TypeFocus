@@ -12,8 +12,8 @@ android {
         applicationId = "com.typefocus.app"
         minSdk = 30
         targetSdk = 37
-        versionCode = 9
-        versionName = "0.6.3-xray"
+        versionCode = 10
+        versionName = "0.6.4-xray"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

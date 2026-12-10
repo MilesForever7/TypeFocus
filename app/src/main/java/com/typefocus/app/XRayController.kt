@@ -51,6 +51,7 @@ internal class XRayController(
     private var overlay:LabelsView?=null
     private var targets=emptyList<Target>()
     private var extended=false
+    private var emptyNotified=false
     private var theme="auto"
     private var retryUsed=false
     private var dirtySince=0L
@@ -67,7 +68,8 @@ internal class XRayController(
     private val timeout=Runnable { stop("idle timeout") }
     private data class Fingerprint(val clazz:String,val id:String,val description:Int,val content:Int,val editable:Boolean)
     private data class Candidate(val node:Node,val bounds:Rect,val visible:Rect,val depth:Int,val stamp:Fingerprint,
-        val index:Int,val ancestors:List<Int>,val parentIndex:Int,val named:Boolean,val anchors:MutableList<Rect> = mutableListOf())
+        val index:Int,val ancestors:List<Int>,val parentIndex:Int,val named:Boolean,
+        val context:XRayContext.Item,val anchors:MutableList<Rect> = mutableListOf())
     private data class Target(val key:Char,val candidate:Candidate,val chip:RectF)
     private data class Scan(val nodes:List<Candidate>,val complete:Boolean,val protected:Boolean,val visited:Int,val longOnly:Int,val disabled:Int)
 
@@ -119,7 +121,7 @@ internal class XRayController(
                 origin=pkg; windowId=r.windowId; excluded=blocked.toSet()
             } finally { r.recycle() }
             active=true
-            extended=false; theme=labelTheme; retryUsed=false; dirtySince=0L
+            extended=false; emptyNotified=false; theme=labelTheme; retryUsed=false; dirtySince=0L
             events(true)
             displays?.let { it.registerDisplayListener(displayListener,main); displayRegistered=true }
             renew()
@@ -170,17 +172,18 @@ internal class XRayController(
         }
     }
 
-    private data class Entry(val node:Node,val depth:Int,val ancestors:List<Int>,val parentIndex:Int)
+    private data class Entry(val node:Node,val depth:Int,val ancestors:List<Int>,val parentIndex:Int,
+        val path:List<XRayContext.Part>)
     private fun scan(r:Node,clip:Rect):Scan {
         val queue=ArrayDeque<Entry>()
         val kept=ArrayList<Candidate>()
         val deadline=SystemClock.uptimeMillis()+(if(retryUsed) RETRY_MS else SCAN_MS)
         var visited=0; var longOnly=0; var disabled=0; var complete=true; var sensitive=false
-        queue.add(Entry(Node.obtain(r),0,emptyList(),-1))
+        queue.add(Entry(Node.obtain(r),0,emptyList(),-1,emptyList()))
         try {
             while(queue.isNotEmpty()) {
                 if(visited>=MAX_NODES || SystemClock.uptimeMillis()>=deadline) { complete=false; break }
-                val (n,depth,ancestors,parentIndex)=queue.removeFirst()
+                val (n,depth,ancestors,parentIndex,parentPath)=queue.removeFirst()
                 try {
                     visited++
                     if(!sameWindow(n,r) || !n.isVisibleToUser) continue
@@ -192,8 +195,18 @@ internal class XRayController(
                     if(inView && n.isClickable && !n.isEnabled) disabled++
                     if(inView && !click && (n.isLongClickable || action(n,Node.ACTION_LONG_CLICK))) longOnly++
                     val isTarget=inView && clickable(n)
+                    val clazz=n.className?.toString().orEmpty()
+                    val id=n.viewIdResourceName.orEmpty().substringAfterLast('/')
+                    val collection=n.collectionInfo!=null || clazz.endsWith("RecyclerView") ||
+                        clazz.endsWith("ListView") || clazz.endsWith("GridView")
+                    val path=parentPath+XRayContext.Part(visited,id,clazz,collection,box(if(inView) visible else raw))
                     val named=!n.contentDescription.isNullOrBlank() || (!editable(n) && !n.text.isNullOrBlank())
-                    if(isTarget) kept.add(Candidate(Node.obtain(n),raw,visible,depth,fingerprint(n),visited,ancestors,parentIndex,named))
+                    if(isTarget) {
+                        val edit=editable(n)
+                        val functional=XRayContext.functional(id,if(edit) "" else n.contentDescription?.toString().orEmpty(),clazz,edit)
+                        val context=XRayContext.Item(visited,path,edit,functional)
+                        kept.add(Candidate(Node.obtain(n),raw,visible,depth,fingerprint(n),visited,ancestors,parentIndex,named,context))
+                    }
                     // Visible noninteractive descendants may anchor a large click row visually.
                     // They are never substitute action targets.
                     if(inView && !isTarget && !editable(n) && n.childCount==0 && ancestors.isNotEmpty()) {
@@ -209,7 +222,7 @@ internal class XRayController(
                     for(i in 0 until n.childCount) {
                         if(visited+queue.size>=MAX_NODES || SystemClock.uptimeMillis()>=deadline) { complete=false; break }
                         val child=n.getChild(i) ?: continue
-                        queue.add(Entry(child,depth+1,childAncestors,visited))
+                        queue.add(Entry(child,depth+1,childAncestors,visited,path))
                     }
                     if(!complete) break
                 } finally { n.recycle() }
@@ -230,8 +243,9 @@ internal class XRayController(
         return minOf(aa,bb)>0 && area(overlap)*100>=maxOf(aa,bb)*85
     }
     private fun role(c:Candidate):Int {
+        if(c.context.functional) return 0
         val clazz=c.stamp.clazz.substringAfterLast('.')
-        return XRayPrecision.priority(clazz,c.stamp.editable,c.named,
+        return 1+XRayPrecision.priority(clazz,c.stamp.editable,c.named,
             c.visible.width()/density,c.visible.height()/density)
     }
     private fun sameMeaning(a:Candidate,b:Candidate):Boolean {
@@ -307,10 +321,13 @@ internal class XRayController(
                     feedback("Screen scan incomplete"); return stop("scan budget")
                 }
                 retryUsed=false
-                val eligible=result.nodes.filterNot { redundant(it,result.nodes) }
+                val contextual=if(extended) emptyMap<Int,String>() else XRayContext.hidden(result.nodes.map { it.context },density)
+                val eligible=result.nodes.filterNot { it.index in contextual || redundant(it,result.nodes) }
                 val sorted=eligible.sortedWith(compareBy<Candidate>(
                     { role(it) },{ it.visible.top },{ it.visible.left },{-it.depth},{area(it.visible)}))
-                val capacity=if(extended) XRayPolicy.CAPACITY else XRayPrecision.ESSENTIAL_CAPACITY
+                val capacity=XRayPolicy.CAPACITY
+                if(contextual.isNotEmpty()) Log.i(TAG,"CONTEXT omitted="+contextual.size+" groups="+
+                    contextual.values.groupingBy { it }.eachCount())
                 val distinct=ArrayList<Candidate>()
                 val positions=ArrayList<RectF>()
                 val obstacles=eligible.map { anchor(it) }.filter { it.width()<=dp(140f) && it.height()<=dp(110f) }.map { box(it) }
@@ -347,7 +364,13 @@ internal class XRayController(
                 windowId=newWindow
                 geometry=geo
                 generation++; drawn=-1L
-                if(targets.isEmpty()) { feedback("No exposed clickable controls"); return stop("no targets") }
+                if(targets.isEmpty()) {
+                    if(extended) { feedback("No exposed clickable controls"); return stop("no targets") }
+                    overlay?.setLabels(emptyList(),generation)
+                    if(!emptyNotified) { feedback("No essential controls. Tab for Extended"); emptyNotified=true }
+                    return
+                }
+                emptyNotified=false
                 val view=overlay ?: attachOverlay()
                 view.setLabels(targets.map { it.key to RectF(it.chip) },generation)
                 Log.i(TAG,"LABELS count="+targets.size+" omitted="+(result.nodes.size-targets.size)+" mode="+(if(extended) "extended" else "essential")+" redundant="+
@@ -422,6 +445,7 @@ internal class XRayController(
         if(!active) return false
         if(e.keyCode==KeyEvent.KEYCODE_TAB && e.hasNoModifiers()) {
             extended=!extended
+            emptyNotified=false
             renew()
             Log.i(TAG,"MODE "+(if(extended) "extended" else "essential"))
             invalidate(0L)
