@@ -58,7 +58,7 @@ class FocusService : AccessibilityService() {
         connected = true
         updateInputMethodFlag()
         prefs.edit().putLong(CONNECTION_CHANGED,SystemClock.elapsedRealtime()).apply()
-        Log.i(TAG,"Service connected; v0.5.1 Observer; configurable key filtering requested")
+        Log.i(TAG,"Service connected; v0.5.2 Semantic Send; configurable key filtering requested")
     }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) { /* on-demand only */ }
     override fun onInterrupt() { pendingFocus?.let { main.removeCallbacks(it) }; pendingFocus=null; pendingHaptic?.let { main.removeCallbacks(it) }; pendingHaptic=null; engine.cancel() }

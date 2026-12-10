@@ -26,4 +26,25 @@ class SmartSendPolicyTest {
         assertFalse(SmartSendPolicy.maySend(true,1,true,false,true))
         assertFalse(SmartSendPolicy.maySend(true,1,true,true,false))
     }
+    @Test fun semanticGeometryFromObserver() {
+        // OpenBubbles: exact label inside clickable parent.
+        assertTrue(SmartSendPolicy.sameControl(SendBox(985,1038,1019,1072),SendBox(957,1010,1047,1100)))
+        // Reddit: wrapper and nested icon both describe the same clickable control.
+        val action=SendBox(978,1006,1068,1096)
+        assertTrue(SmartSendPolicy.sameControl(SendBox(985,1013,1061,1089),action))
+        assertTrue(SmartSendPolicy.sameControl(SendBox(1004,1032,1042,1070),action))
+        assertFalse(SmartSendPolicy.sameControl(SendBox(985,1013,1061,1089),SendBox(978,909,1068,999)))
+        assertFalse(SmartSendPolicy.sameControl(SendBox(985,1038,1019,1072),SendBox(0,0,1076,1112)))
+        assertFalse(SmartSendPolicy.sameControl(SendBox(0,0,0,0),action))
+    }
+    @Test fun unsafeControlsAndNativeEnter() {
+        assertTrue(SmartSendPolicy.conflictingControl("Send","com.example:id/voice_note_btn"))
+        assertTrue(SmartSendPolicy.conflictingControl("Send voice message",""))
+        assertTrue(SmartSendPolicy.conflictingControl("","com.example:id/input_attach_button"))
+        assertFalse(SmartSendPolicy.conflictingControl("Send","com.example:id/send"))
+        assertFalse(SmartSendPolicy.conflictingControl("",""))
+        assertFalse(SmartSendPolicy.interceptEnter(false,false))
+        assertTrue(SmartSendPolicy.interceptEnter(true,false))
+        assertFalse(SmartSendPolicy.interceptEnter(true,true))
+    }
 }

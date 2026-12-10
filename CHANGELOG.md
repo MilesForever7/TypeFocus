@@ -1,5 +1,13 @@
 ﻿# Changelog
 
+## v0.5.2 (Semantic Send; local development only)
+- Composer-first sibling-branch scan with one bounded read-only recovery.
+- Resolve exact Send labels to compact clickable ancestors or descendants; deduplicate by action node.
+- Reject unresolved, conflicting, disabled, or ambiguous targets; refresh and revalidate before one action.
+- Support explicit native IME_ACTION_SEND only when no semantic target is found and the input session is verified.
+- Preserve native Enter unless an explicit Send editor action indicates risk. Physical Enter behavior is not universally discoverable.
+- Retain Observer debug application ID, logs, focus engine, shortcuts and existing UI. Local compilation and real-device validation pending.
+
 ## v0.5.1 (Observer; local development only)
 - Separate debug application ID `com.typefocus.app.observer`.
 - Per-attempt Smart Send decision, scan timing, editor metadata and rejection flags.
