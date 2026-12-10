@@ -34,3 +34,7 @@ v0.4.2 - Personal daily-driver edition.
 
 ## License
 All rights reserved.
+
+
+## v0.5 Smart Send preview
+Built from stable v0.4.2. Enable Smart Send in Preferences; Alt+Enter is the default independently recordable Send chord. Enter requests a newline in recognized multiline editors on Android 13+, or is consumed without sending when unsafe. Search, sensitive and excluded contexts keep native Enter. Unknown contexts can still pass Enter through; do not assume universal protection. A native Send click is requested only for a unique enabled nearby semantic target and a nonempty focused draft. No confirmation of delivery is implied. The original focus engine and haptic settings are unchanged. Toggle Focus is not included. Preview requires physical-device testing.

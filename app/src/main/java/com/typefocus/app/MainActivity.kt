@@ -41,6 +41,12 @@ class MainActivity : Activity() {
     private lateinit var content: LinearLayout
     private lateinit var scroll: ScrollView
     private var page="home"
+    private var recordingSend=false
+    private fun openRecorder(send:Boolean) { recordingSend=send; show("recorder") }
+    private fun currentRecordedChord()=if(recordingSend) ShortcutConfig.getSend(prefs) else ShortcutConfig.get(prefs)
+    private fun otherChord()=if(recordingSend) ShortcutConfig.get(prefs) else ShortcutConfig.getSend(prefs)
+    private fun defaultRecordedChord()=if(recordingSend) ShortcutConfig.sendDefault else ShortcutConfig.default
+    private fun saveRecordedChord(c:ShortcutConfig.Chord) { if(recordingSend) ShortcutConfig.saveSend(prefs,c) else ShortcutConfig.save(prefs,c) }
     private var status: TextView?=null
     private var statusDetail: TextView?=null
     private var statusAction: Button?=null
@@ -214,29 +220,30 @@ class MainActivity : Activity() {
             if(statusActionKind=="resume") { prefs.edit().putBoolean(FocusService.CONSUME,true).apply(); refreshLive() }
             else openAccessibility()
         }.apply { setTextColor(p.cream); background=ripple(p.ink,16); visibility=View.GONE }
-        section("Your shortcut")
+        section("Focus shortcut")
         val keys=card(content,p.surface,14,5); val r=row(); add(keys,r); keycaps(r,ShortcutConfig.get(prefs))
-        val change=row().apply { gravity=Gravity.CENTER; minimumHeight=dp(40); isFocusable=true; setOnClickListener { show("recorder") } }
+        val change=row().apply { gravity=Gravity.CENTER; minimumHeight=dp(40); isFocusable=true; setOnClickListener { openRecorder(false) } }
         change.addView(text("Change shortcut",14f,true,p.muted)); change.addView(navIcon(R.drawable.tf_chevron,p.muted),LinearLayout.LayoutParams(dp(22),dp(22)))
         add(keys,change,5)
-        keys.setOnClickListener { show("recorder") }; keys.isFocusable=true; keys.contentDescription="Change shortcut: ${ShortcutConfig.get(prefs).label}"
-        navigation(content,"Quick test","Try your shortcut here") { show("test") }
+        keys.setOnClickListener { openRecorder(false) }; keys.isFocusable=true; keys.contentDescription="Change shortcut: ${ShortcutConfig.get(prefs).label}"
+        navigation(content,"Send shortcut",ShortcutConfig.getSend(prefs).label + if(prefs.getBoolean(FocusService.SMART_SEND,false)) " · On" else " · Off") { openRecorder(true) }
+        navigation(content,"Quick test","Try your shortcuts here") { show("test") }
         navigation(content,"Preferences") { show("preferences") }
         navigation(content,"Excluded apps") { show("excluded") }
         navigation(content,"Focus activity") { show("activity") }
         navigation(content,"Privacy & diagnostics") { show("diagnostics") }
-        caption(content,"Less tapping. More typing.  |  v0.4.1",18).gravity=Gravity.CENTER
+        caption(content,"Less tapping. More typing.  |  v0.5.0",18).gravity=Gravity.CENTER
     }
     private fun openAccessibility() {
         if(serviceEnabled()) startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         else AlertDialog.Builder(this).setTitle("Allow TypeFocus to find text fields")
-            .setMessage("TypeFocus uses Android Accessibility to detect your chosen physical shortcut and inspect the current screen only when requested. It uses interface information to focus or open text inputs. It does not record ordinary typing or send screen content off-device. Enable TypeFocus in Android settings to continue.")
+            .setMessage("TypeFocus uses Android Accessibility to detect your chosen physical shortcut and inspect the current screen only when requested. It uses interface information to focus or open text inputs. Optional Smart Send also handles Enter and your explicit send shortcut in recognized editors. It does not record ordinary typing or send screen content off-device. Enable TypeFocus in Android settings to continue.")
             .setNegativeButton("Not now",null).setPositiveButton("Open settings") { _,_->
                 prefs.edit().putBoolean(FocusService.CONSUME,true).putBoolean(FocusService.OPENERS,true).apply(); startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             }.show()
     }
     private fun recorder() {
-        header("Change shortcut")
+        header(if(recordingSend) "Send shortcut" else "Focus shortcut")
         caption(content,"Press a modifier and a key on your physical keyboard. Choose Save only when you're happy with it.",8)
         val panel=card(content,p.accent,18,18)
         recordKeys=row(); add(panel,recordKeys!!); recordHint=text("Current shortcut",13f,true,p.ink).apply { gravity=Gravity.CENTER }; add(panel,recordHint!!,12)
@@ -245,21 +252,26 @@ class MainActivity : Activity() {
         }
         saveButton=button(content,"Save shortcut",false) {
             val chosen=ShortcutRecorder.candidate ?: return@button
-            val commit={ ShortcutConfig.save(prefs,chosen); show("home"); Toast.makeText(this,"Shortcut saved",Toast.LENGTH_SHORT).show() }
-            if(chosen==ShortcutConfig.default)commit() else AlertDialog.Builder(this).setTitle("Use ${chosen.label}?")
+            if(chosen==otherChord()) { Toast.makeText(this,"Already used by the other shortcut",Toast.LENGTH_SHORT).show(); return@button }
+            val commit={ saveRecordedChord(chosen); show("home"); Toast.makeText(this,"Shortcut saved",Toast.LENGTH_SHORT).show() }
+            if(chosen==defaultRecordedChord())commit() else AlertDialog.Builder(this).setTitle("Use ${chosen.label}?")
                 .setMessage("This combination may already type a symbol or control another app. TypeFocus will intercept it when active. Test it, or reset to Alt + Space if needed.")
                 .setNegativeButton("Cancel",null).setPositiveButton("Save") { _,_->commit() }.show()
         }
-        button(content,"Reset to Alt + Space",false) { ShortcutConfig.save(prefs,ShortcutConfig.default); show("home") }
+        button(content,"Reset to ${defaultRecordedChord().label}",false) {
+            val d=defaultRecordedChord()
+            if(d==otherChord()) Toast.makeText(this,"Default is used by the other shortcut",Toast.LENGTH_SHORT).show()
+            else { saveRecordedChord(d); show("home") }
+        }
         caption(content,"Alt, Ctrl or Meta required. Shift can be added. Plain letters, Shift-only typing and common app-switch chords are protected. Some keyboard firmware may not expose certain combinations.",16)
         ShortcutRecorder.onChange={ updateRecorder() }; updateRecorderVisibility(); updateRecorder()
     }
     private fun updateRecorder() {
         val c=ShortcutRecorder.candidate
-        recordKeys?.let { keycaps(it,c ?: ShortcutConfig.get(prefs)) }
-        recordHint?.text=if(ShortcutRecorder.armed) "Waiting for your keys..." else if(c!=null) "Recorded | not yet saved" else "Current shortcut"
+        recordKeys?.let { keycaps(it,c ?: currentRecordedChord()) }
+        recordHint?.text=if(ShortcutRecorder.armed) "Waiting for your keys..." else if(c==otherChord()) "Already used by the other shortcut" else if(c!=null) "Recorded | not yet saved" else "Current shortcut"
         recordButton?.text=if(ShortcutRecorder.armed) "Waiting for keys..." else "Record new shortcut"
-        saveButton?.isEnabled=c!=null; saveButton?.alpha=if(c!=null)1f else .45f
+        saveButton?.isEnabled=c!=null && c!=otherChord(); saveButton?.alpha=if(c!=null && c!=otherChord())1f else .45f
     }
     private fun preferences() {
         header("Preferences")
@@ -267,6 +279,8 @@ class MainActivity : Activity() {
         toggle(toggles,"Enable focus shortcut","Turn off to let the shortcut pass through without focusing.",prefs.getBoolean(FocusService.CONSUME,false)) { prefs.edit().putBoolean(FocusService.CONSUME,it).apply() }
         divider(toggles)
         toggle(toggles,"Smart activation","Open search bars and collapsed composers when safe.",prefs.getBoolean(FocusService.OPENERS,false)) { prefs.edit().putBoolean(FocusService.OPENERS,it).apply() }
+        divider(toggles)
+        toggle(toggles,"Smart Send","Enter inserts a new line in recognized editors; ${ShortcutConfig.getSend(prefs).label} requests Send. Unsupported or ambiguous targets are skipped.",prefs.getBoolean(FocusService.SMART_SEND,false)) { prefs.edit().putBoolean(FocusService.SMART_SEND,it).apply() }
         section("Appearance & feedback")
         navigation(content,"Theme",when(prefs.getString(ShortcutConfig.THEME,"system")){"light"->"Light";"dark"->"Dark";else->"Follow system"}) {
             choice("Appearance",arrayOf("Follow system","Light","Dark"),arrayOf("system","light","dark"),ShortcutConfig.THEME,"system") { recreate() }
@@ -333,7 +347,7 @@ class MainActivity : Activity() {
     }
     private fun diagnostics() {
         header("Privacy & diagnostics")
-        val c=card(content,p.surface,16,12); add(c,text("Private by design",20f,true)); caption(c,"TypeFocus inspects the current interface only when you trigger your shortcut. No account, cloud or internet permission is required. Recent outcome records stay on your device.",8)
+        val c=card(content,p.surface,16,12); add(c,text("Private by design",20f,true)); caption(c,"TypeFocus inspects the current interface when you trigger a shortcut or press Enter with Smart Send enabled. No account, cloud or internet permission is required. Recent outcome records stay on your device.",8)
         val detail=card(content,p.surface,16,12); add(detail,text("Latest result",16f,true)); liveResult=text("",13f,false,p.muted); add(detail,liveResult!!,8)
         button(content,"Export diagnostic report",true,14) {
             AlertDialog.Builder(this).setTitle("Export local diagnostics?").setMessage("The report contains shortcut settings, recent app package names, focus outcomes and timings. No message text or ordinary keystrokes. You choose where to save it.")
@@ -357,7 +371,13 @@ class MainActivity : Activity() {
     private fun testPage() {
         header("Quick test")
         caption(content,"Without touching the field below, press ${ShortcutConfig.get(prefs).label}. Then type a few words. Nothing you type here is saved.",8)
-        val edit=EditText(this).apply { hint="Start typing..."; inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE; minLines=2; isSaveEnabled=false; setTextColor(p.fg); setHintTextColor(p.muted); setPadding(dp(16),dp(16),dp(16),dp(16)); background=shape(p.surface,18,p.border) }; add(content,edit,14)
+        val edit=EditText(this).apply { hint="Write a message"; inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE; minLines=2; isSaveEnabled=false; setTextColor(p.fg); setHintTextColor(p.muted); setPadding(dp(16),dp(16),dp(16),dp(16)); background=shape(p.surface,18,p.border) }; add(content,edit,14)
+        val demo= text("Nothing sent",13f,false,p.muted)
+        button(content,"Send message",true,4) {
+            if(edit.text.isNotBlank()) { demo.text="Demo message sent (local only)"; edit.text.clear() }
+        }.apply { contentDescription="Send message" }
+        add(content,demo,6)
+        caption(content,"Enable Smart Send in Preferences. Try Enter for a new line and ${ShortcutConfig.getSend(prefs).label} for a local demo send.",8)
         liveResult=text("",13f,false,p.muted); add(content,liveResult!!,14)
     }
     private fun refreshLive() {
@@ -368,7 +388,7 @@ class MainActivity : Activity() {
         statusDetail?.text=when { active->"TypeFocus is active. Your keyboard is ready."; paused->"Your shortcut is currently disabled."; enabled->"Accessibility is enabled, but the service is not connected."; else->"Enable accessibility access to use TypeFocus across your apps." }
         statusActionKind=when { paused->"resume"; enabled->"troubleshoot"; else->"enable" }
         statusAction?.apply { visibility=if(active)View.GONE else View.VISIBLE; text=when(statusActionKind){"resume"->"Resume focus";"troubleshoot"->"Accessibility settings";else->"Enable accessibility"} }
-        liveResult?.text="Shortcut hits: ${prefs.getInt(FocusService.HITS,0)}\nLast: ${prefs.getString(FocusService.LAST_RESULT,"None")}\nFocus: ${prefs.getString(FocusService.FOCUS_RESULT,"None")}"
+        liveResult?.text="Shortcut hits: ${prefs.getInt(FocusService.HITS,0)}\nLast: ${prefs.getString(FocusService.LAST_RESULT,"None")}\nFocus: ${prefs.getString(FocusService.FOCUS_RESULT,"None")}\nSmart Send: ${prefs.getString(FocusService.SEND_RESULT,"None")}"
         val total=prefs.getLong(FocusActivityStore.TOTAL,0); val success=prefs.getLong(FocusActivityStore.SUCCESS,0); val already=prefs.getLong(FocusActivityStore.ALREADY,0)
         val rate=if(total>0) "${kotlin.math.round((success+already)*100.0/total).toInt()}%" else "-"
         successText?.text=success.toString()

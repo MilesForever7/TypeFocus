@@ -1,5 +1,13 @@
 ﻿# Changelog
 
+## v0.5.0 (Smart Send preview)
+- Independent configurable Send chord, default Alt+Enter; opt-in Smart Send.
+- Native newline insertion with composition and context checks on API 33+.
+- One native Send click only for a unique safe target; no synthetic Enter or Back.
+- Local demo and outcome diagnostics; no draft logging.
+- Built from v0.4.2; no Toggle Focus experiment.
+- Android build and device validation pending.
+
 ## v0.4.2
 - Improved haptic intensity.
 - Restored Haptic feedback label.

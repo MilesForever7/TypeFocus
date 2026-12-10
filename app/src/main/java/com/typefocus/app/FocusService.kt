@@ -1,6 +1,9 @@
 package com.typefocus.app
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.accessibilityservice.InputMethod
+import android.os.Build
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.Handler
@@ -24,6 +27,19 @@ class FocusService : AccessibilityService() {
     private var started = 0L
     private var origin = ""
     private var cachedChord=ShortcutConfig.default
+    private val smart by lazy { SmartSendEngine(this) { result ->
+        prefs.edit().putString(SEND_RESULT,result).apply()
+        Log.i(TAG,"Smart Send: $result")
+    } }
+    private fun updateInputMethodFlag() {
+        if(Build.VERSION.SDK_INT<33) return
+        val info=serviceInfo ?: return
+        val wanted=if(prefs.getBoolean(SMART_SEND,false)) info.flags or AccessibilityServiceInfo.FLAG_INPUT_METHOD_EDITOR
+            else info.flags and AccessibilityServiceInfo.FLAG_INPUT_METHOD_EDITOR.inv()
+        if(info.flags!=wanted) { info.flags=wanted; serviceInfo=info }
+    }
+    @android.annotation.TargetApi(33)
+    override fun onCreateInputMethod(): InputMethod = SmartInputMethod(this)
     private val engine by lazy { InputFocusEngine(this,main) { result ->
         Log.i(TAG,"Focus: $result")
         prefs.edit().putString(FOCUS_RESULT,result).apply()
@@ -31,7 +47,8 @@ class FocusService : AccessibilityService() {
     } }
     private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _,key ->
         if(key == ShortcutConfig.KEY || key == ShortcutConfig.MODS) cachedChord=ShortcutConfig.get(prefs)
-        if(key == CONSUME || key == ShortcutConfig.EXCLUDED || key == ShortcutConfig.KEY || key == ShortcutConfig.MODS) onInterrupt()
+        if(key == CONSUME || key == ShortcutConfig.EXCLUDED || key == ShortcutConfig.KEY || key == ShortcutConfig.MODS || key == SMART_SEND || key == ShortcutConfig.SEND_KEY || key == ShortcutConfig.SEND_MODS) onInterrupt()
+        if(key == SMART_SEND) updateInputMethodFlag()
     }
     override fun onServiceConnected() {
         super.onServiceConnected(); ShortcutConfig.migrate(prefs); consumed.clear(); onInterrupt()
@@ -39,8 +56,9 @@ class FocusService : AccessibilityService() {
         prefs.registerOnSharedPreferenceChangeListener(prefListener)
         cachedChord=ShortcutConfig.get(prefs)
         connected = true
+        updateInputMethodFlag()
         prefs.edit().putLong(CONNECTION_CHANGED,SystemClock.elapsedRealtime()).apply()
-        Log.i(TAG,"Service connected; v0.4.1; configurable key filtering requested")
+        Log.i(TAG,"Service connected; v0.5.0; configurable key filtering requested")
     }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) { /* on-demand only */ }
     override fun onInterrupt() { pendingFocus?.let { main.removeCallbacks(it) }; pendingFocus=null; pendingHaptic?.let { main.removeCallbacks(it) }; pendingHaptic=null; engine.cancel() }
@@ -84,7 +102,22 @@ class FocusService : AccessibilityService() {
             return false
         }
         val chord=cachedChord
-        if(!chord.matches(event)) return false
+        // Focus keeps its original precedence, timing and implementation.
+        if(!chord.matches(event)) {
+            if(!prefs.getBoolean(SMART_SEND,false) || event.action!=KeyEvent.ACTION_DOWN || event.repeatCount!=0) return false
+            val send=ShortcutConfig.getSend(prefs).matches(event)
+            val enter=(event.keyCode==KeyEvent.KEYCODE_ENTER || event.keyCode==KeyEvent.KEYCODE_NUMPAD_ENTER) && event.hasNoModifiers()
+            if(!send && !enter) return false
+            val excluded=prefs.getStringSet(ShortcutConfig.EXCLUDED,emptySet()).orEmpty()
+            // Do not queue a destructive action for later. Resolve and act on this key-down only.
+            if(send) onInterrupt()
+            val handled=smart.handle(send,excluded)
+            if(handled) {
+                consumed.consume(event)
+                if(send) vibrate()
+            }
+            return handled
+        }
         val intercept=prefs.getBoolean(CONSUME,false)
         val pressedAt=SystemClock.elapsedRealtime()
         val pkg=activePackage()
@@ -125,6 +158,8 @@ class FocusService : AccessibilityService() {
         const val CONSUME="consume_shortcut"
         const val ALT_ENTER="enable_alt_enter"
         const val OPENERS="experimental_openers"
+        const val SMART_SEND="smart_send_v05"
+        const val SEND_RESULT="smart_send_result_v05"
         const val FOCUS_RESULT="focus_result"
         const val LAST_RESULT="last_result"
         const val HITS="shortcut_hits"
