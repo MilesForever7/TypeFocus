@@ -43,8 +43,12 @@ class SmartSendPolicyTest {
         assertTrue(SmartSendPolicy.conflictingControl("","com.example:id/input_attach_button"))
         assertFalse(SmartSendPolicy.conflictingControl("Send","com.example:id/send"))
         assertFalse(SmartSendPolicy.conflictingControl("",""))
-        assertFalse(SmartSendPolicy.interceptEnter(false,false))
-        assertTrue(SmartSendPolicy.interceptEnter(true,false))
-        assertFalse(SmartSendPolicy.interceptEnter(true,true))
+        // ChatGPT and OpenBubbles: multiline, no explicit Send metadata.
+        assertTrue(SmartSendPolicy.interceptEnter(true,false,false,false))
+        assertTrue(SmartSendPolicy.interceptEnter(true,true,false,false))
+        assertTrue(SmartSendPolicy.interceptEnter(false,true,false,false))
+        assertTrue(SmartSendPolicy.interceptEnter(false,false,true,false))
+        assertFalse(SmartSendPolicy.interceptEnter(false,false,false,false))
+        assertFalse(SmartSendPolicy.interceptEnter(true,true,true,true))
     }
 }

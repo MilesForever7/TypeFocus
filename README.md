@@ -30,11 +30,11 @@ All UI analysis is performed locally on the device.
 Open in Android Studio or run gradlew.bat assembleDebug.
 
 ## Status
-v0.4.2 - Personal daily-driver edition.
+v0.5.3 - Smart Send, normal application package. Final device validation pending.
 
 ## License
 All rights reserved.
 
 
-## v0.5 Smart Send preview
-Built from stable v0.4.2. Enable Smart Send in Preferences; Alt+Enter is the default independently recordable Send chord. Enter requests a newline in recognized multiline editors on Android 13+, or is consumed without sending when unsafe. Search, sensitive and excluded contexts keep native Enter. Unknown contexts can still pass Enter through; do not assume universal protection. A native Send click is requested only for a unique enabled nearby semantic target and a nonempty focused draft. No confirmation of delivery is implied. The original focus engine and haptic settings are unchanged. Toggle Focus is not included. Preview requires physical-device testing.
+## Smart Send
+Enable Smart Send in Preferences. Alt+Enter is the default independently configurable Send shortcut. Enter requests a newline in eligible multiline editors on Android 13+, or is consumed when a recognized composer cannot safely accept one. Search, sensitive and excluded contexts retain native Enter. Unknown or unsupported contexts may still pass Enter through; universal protection is not guaranteed. Semantic Send resolves a unique enabled direct or nested Send control, or an explicitly advertised native IME Send action, with a nonempty focused draft. No automatic second send. Original Alt+Space behavior is unchanged. Detailed diagnostic logging is restricted to debuggable builds.

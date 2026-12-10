@@ -273,12 +273,13 @@ internal class SmartSendEngine(private val service:AccessibilityService,private 
                     trace.editor+=" imeType="+info?.inputType+" imeAction="+imeAction+" multi="+multi+" composer="+composer+
                         " explicitSend="+explicit+" imeStarted="+method?.currentInputStarted+" compositionClear="+method?.compositionClear+" draft="+draft
                     val field=bounds(f)
-                    // Do not override a native newline merely because an editor is multiline.
-                    protect=SmartSendPolicy.interceptEnter(explicit,false)
+                    // Hardware Enter behavior is not reliably advertised by Android.
+                    // Protect eligible multiline editors even when IME_ACTION_SEND is absent.
+                    protect=SmartSendPolicy.interceptEnter(multi,composer,explicit,false)
                     if(!send) {
-                        trace.gates="protect="+protect+" explicitSend="+explicit
-                        if(!protect) return trace.pass("native Enter; no explicit send action")
-                        if(!multi) return finish("ENTER BLOCKED: single-line send editor")
+                        trace.gates="protect="+protect+" multi="+multi+" composer="+composer+" explicitSend="+explicit
+                        if(!protect) return trace.pass("native Enter; not a recognized multiline or send editor")
+                        if(!multi) return finish("ENTER BLOCKED: single-line composer")
                         if(Build.VERSION.SDK_INT<33 || method==null || info==null || !method.currentInputStarted)
                             return finish("ENTER BLOCKED: input connection unavailable")
                         if(!method.compositionClear) return finish("ENTER BLOCKED: composing or selection state unknown")

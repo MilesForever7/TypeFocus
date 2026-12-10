@@ -232,7 +232,7 @@ class MainActivity : Activity() {
         navigation(content,"Excluded apps") { show("excluded") }
         navigation(content,"Focus activity") { show("activity") }
         navigation(content,"Privacy & diagnostics") { show("diagnostics") }
-        caption(content,"Less tapping. More typing.  |  v0.5.2 Semantic Send",18).gravity=Gravity.CENTER
+        caption(content,"Less tapping. More typing.  |  v0.5.3",18).gravity=Gravity.CENTER
     }
     private fun openAccessibility() {
         if(serviceEnabled()) startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
@@ -280,7 +280,7 @@ class MainActivity : Activity() {
         divider(toggles)
         toggle(toggles,"Smart activation","Open search bars and collapsed composers when safe.",prefs.getBoolean(FocusService.OPENERS,false)) { prefs.edit().putBoolean(FocusService.OPENERS,it).apply() }
         divider(toggles)
-        toggle(toggles,"Smart Send","Native Enter is preserved unless the editor advertises Send; ${ShortcutConfig.getSend(prefs).label} requests Send. Unsupported or ambiguous targets are skipped.",prefs.getBoolean(FocusService.SMART_SEND,false)) { prefs.edit().putBoolean(FocusService.SMART_SEND,it).apply() }
+        toggle(toggles,"Smart Send","Enter requests a newline in eligible multiline editors; ${ShortcutConfig.getSend(prefs).label} requests Send. Unsupported or ambiguous targets are skipped.",prefs.getBoolean(FocusService.SMART_SEND,false)) { prefs.edit().putBoolean(FocusService.SMART_SEND,it).apply() }
         section("Appearance & feedback")
         navigation(content,"Theme",when(prefs.getString(ShortcutConfig.THEME,"system")){"light"->"Light";"dark"->"Dark";else->"Follow system"}) {
             choice("Appearance",arrayOf("Follow system","Light","Dark"),arrayOf("system","light","dark"),ShortcutConfig.THEME,"system") { recreate() }
@@ -377,7 +377,7 @@ class MainActivity : Activity() {
             if(edit.text.isNotBlank()) { demo.text="Demo message sent (local only)"; edit.text.clear() }
         }.apply { contentDescription="Send message" }
         add(content,demo,6)
-        caption(content,"Enable Smart Send in Preferences. Try native Enter for a new line and ${ShortcutConfig.getSend(prefs).label} for a local demo send.",8)
+        caption(content,"Enable Smart Send in Preferences. Try Enter for a new line and ${ShortcutConfig.getSend(prefs).label} for a local demo send.",8)
         liveResult=text("",13f,false,p.muted); add(content,liveResult!!,14)
     }
     private fun refreshLive() {

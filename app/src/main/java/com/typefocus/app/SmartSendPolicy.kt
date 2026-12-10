@@ -21,8 +21,9 @@ internal object SmartSendPolicy {
         val words=norm(label+" "+id.substringAfterLast('/').replace(Regex("([a-z0-9])([A-Z])"),"$1 $2"))
         return Regex("\\b(voice|record|recording|microphone|mic|audio|attach|attachment|camera|photo|gallery|forward|share|delete|discard|cancel|stop|money|payment|feedback|later|schedule|search|emoji|gif|sticker)\\b").containsMatchIn(words)
     }
-    /** Only explicit evidence of native sending justifies replacing plain Enter. */
-    fun interceptEnter(explicitSend:Boolean,excluded:Boolean)=explicitSend && !excluded
+    /** Hardware Enter may submit even when the editor advertises no SEND action. */
+    fun interceptEnter(multiline:Boolean,composer:Boolean,explicitSend:Boolean,excluded:Boolean)=
+        protect(multiline,composer,explicitSend,false,excluded)
 
     private fun norm(s:String)=s.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]+")," ").trim()
     private val sendLabels=setOf("send","send message","send prompt","send reply","send comment","post comment","submit comment","send response")

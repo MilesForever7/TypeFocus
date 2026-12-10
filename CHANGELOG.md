@@ -1,5 +1,12 @@
 ﻿# Changelog
 
+## v0.5.3 (Smart Send; normal application package)
+- Restore controlled newline insertion for eligible multiline editors, including those that do not advertise IME_ACTION_SEND.
+- Retain composer and explicit Send protection, search/sensitive/exclusion gates, composition checks and native input-session verification.
+- Keep the v0.5.2 semantic Send resolver and Alt+Space engine unchanged.
+- Restore original com.typefocus.app package, TypeFocus label and service name; no Observer suffix.
+- Detailed diagnostics available only in debuggable builds. Local build and final device validation required before stable merge.
+
 ## v0.5.2 (Semantic Send; local development only)
 - Composer-first sibling-branch scan with one bounded read-only recovery.
 - Resolve exact Send labels to compact clickable ancestors or descendants; deduplicate by action node.

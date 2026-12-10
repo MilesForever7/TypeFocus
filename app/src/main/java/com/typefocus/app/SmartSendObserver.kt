@@ -15,6 +15,7 @@ import kotlin.math.max
 @Suppress("DEPRECATION")
 internal class SmartSendObserver(private val service:AccessibilityService) {
     private val handler=Handler(service.mainLooper)
+    private val diagnosticsEnabled=(service.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0
     private var sequence=0L
     private var pending=false
     data class Attempt(val number:Long,val send:Boolean,val start:Long) {
@@ -30,6 +31,7 @@ internal class SmartSendObserver(private val service:AccessibilityService) {
     }
     fun begin(send:Boolean)=Attempt(++sequence,send,SystemClock.uptimeMillis())
     fun end(t:Attempt) {
+        if(!diagnosticsEnabled) return
         val prefix="#"+t.number
         Log.i(TAG,"$prefix "+(if(t.send) "SEND" else "ENTER")+" pkg="+t.pkg+" consumed="+t.consumed+" totalMs="+(SystemClock.uptimeMillis()-t.start)+" outcome="+t.outcome+" reasons="+t.reasons+" error="+t.error)
         Log.i(TAG,"$prefix editor: "+t.editor)
@@ -72,6 +74,7 @@ internal class SmartSendObserver(private val service:AccessibilityService) {
     private data class Entry(val node:Node,val parent:Int,val depth:Int)
     private data class Row(val index:Int,val parent:Int,val depth:Int,val clazz:String,val id:String,val bounds:Rect,val near:Boolean,val click:Boolean,val action:Boolean,val enabled:Boolean,val editable:Boolean,val semantic:String,val children:Int)
     fun schedule(t:Attempt,r:Node,f:Node,bounds:Rect) {
+        if(!diagnosticsEnabled) return
         val number=t.number
         if(pending) { Log.i(TAG,"#$number snapshot skipped: another pending"); return }
         val pkg=t.pkg; val window=r.windowId; val id=safeId(f); val clazz=safeClass(f); val field=Rect(bounds)
