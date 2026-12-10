@@ -1,5 +1,11 @@
 ﻿# Changelog
 
+## v0.6.0 (X-Ray key probe; normal TypeFocus package)
+- Temporary opt-in diagnostics for Alt and candidate Fn events reaching AccessibilityService.onKeyEvent; observe and explicit consume tests, 30 seconds, own activity only.
+- Disarm on timeout, navigation, focus loss, activity/service teardown or manual stop. No ordinary key logging or text collection.
+- Consolidate v0.5.3 release multiline Enter protection with Universal Surfaces focused-window Send routing and tests.
+- Keep normal application package and existing Focus/Smart Send settings. No X-Ray overlays, scanner or active shortcut yet. No new permissions. Local build and hardware validation pending.
+
 ## v0.5.3 (Smart Send; normal application package)
 - Restore controlled newline insertion for eligible multiline editors, including those that do not advertise IME_ACTION_SEND.
 - Retain composer and explicit Send protection, search/sensitive/exclusion gates, composition checks and native input-session verification.

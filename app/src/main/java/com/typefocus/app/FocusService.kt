@@ -58,11 +58,12 @@ class FocusService : AccessibilityService() {
         connected = true
         updateInputMethodFlag()
         prefs.edit().putLong(CONNECTION_CHANGED,SystemClock.elapsedRealtime()).apply()
-        Log.i(TAG,"Service connected; v0.5.3; configurable key filtering requested")
+        Log.i(TAG,"Service connected; v0.6.0 X-Ray Key Probe; configurable key filtering requested")
     }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) { /* on-demand only */ }
     override fun onInterrupt() { pendingFocus?.let { main.removeCallbacks(it) }; pendingFocus=null; pendingHaptic?.let { main.removeCallbacks(it) }; pendingHaptic=null; engine.cancel() }
     override fun onDestroy() {
+        XRayKeyProbe.disarm("service stopped")
         connected=false; prefs.unregisterOnSharedPreferenceChangeListener(prefListener)
         prefs.edit().putLong(CONNECTION_CHANGED,SystemClock.elapsedRealtime()).apply()
         onInterrupt(); main.removeCallbacksAndMessages(null); consumed.clear(); super.onDestroy()
@@ -94,6 +95,10 @@ class FocusService : AccessibilityService() {
     }
     override fun onKeyEvent(event: KeyEvent): Boolean {
         consumed.continuation(event)?.let { return it }
+        // Explicit, time-limited diagnostic in our own visible activity only.
+        if(XRayKeyProbe.handle(event) { activePackage()==packageName }) {
+            consumed.consume(event); return true
+        }
         // During recording, route deliberate chords to the visible TypeFocus activity only.
         if(ShortcutRecorder.visible) {
             if(ShortcutRecorder.armed && ShortcutConfig.fromEvent(event)!=null && activePackage()==packageName && ShortcutRecorder.offer(event)) {

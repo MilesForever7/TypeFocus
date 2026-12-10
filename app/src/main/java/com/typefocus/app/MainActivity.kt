@@ -88,10 +88,10 @@ class MainActivity : Activity() {
     override fun onSaveInstanceState(outState:Bundle) { outState.putString("page",page); outState.putString("pendingExport",pendingExport); super.onSaveInstanceState(outState) }
     override fun onStart() { super.onStart(); prefs.registerOnSharedPreferenceChangeListener(listener) }
     override fun onResume() { super.onResume(); resumed=true; refreshLive(); updateRecorderVisibility() }
-    override fun onPause() { resumed=false; cancelRecording(); super.onPause() }
+    override fun onPause() { XRayKeyProbe.disarm("activity paused"); resumed=false; cancelRecording(); super.onPause() }
     override fun onStop() { prefs.unregisterOnSharedPreferenceChangeListener(listener); super.onStop() }
-    override fun onDestroy() { ShortcutRecorder.clear(); super.onDestroy() }
-    override fun onWindowFocusChanged(hasFocus:Boolean) { super.onWindowFocusChanged(hasFocus); if(!hasFocus) cancelRecording() else updateRecorderVisibility(); refreshLive() }
+    override fun onDestroy() { XRayKeyProbe.disarm("activity destroyed"); ShortcutRecorder.clear(); super.onDestroy() }
+    override fun onWindowFocusChanged(hasFocus:Boolean) { super.onWindowFocusChanged(hasFocus); if(!hasFocus) { XRayKeyProbe.disarm("window lost focus"); cancelRecording() } else updateRecorderVisibility(); refreshLive() }
     private fun cancelRecording() {
         ShortcutRecorder.visible=false; ShortcutRecorder.armed=false
         if(page=="recorder") updateRecorder()
@@ -160,6 +160,7 @@ class MainActivity : Activity() {
         r.addView(sw,LinearLayout.LayoutParams(-2,-2)); labels.setOnClickListener { sw.isChecked=!sw.isChecked }; add(parent,r)
     }
     private fun show(target:String) {
+        XRayKeyProbe.disarm("page changed")
         ShortcutRecorder.clear(); page=target
         status=null; statusDetail=null; statusAction=null; statusActionKind=""; liveResult=null; statsText=null; successText=null; recordKeys=null; recordHint=null; saveButton=null; recordButton=null
         scroll=ScrollView(this).apply { isFillViewport=true; clipToPadding=true; setBackgroundColor(p.bg) }
@@ -232,7 +233,7 @@ class MainActivity : Activity() {
         navigation(content,"Excluded apps") { show("excluded") }
         navigation(content,"Focus activity") { show("activity") }
         navigation(content,"Privacy & diagnostics") { show("diagnostics") }
-        caption(content,"Less tapping. More typing.  |  v0.5.3",18).gravity=Gravity.CENTER
+        caption(content,"Less tapping. More typing.  |  v0.6.0 Key Probe",18).gravity=Gravity.CENTER
     }
     private fun openAccessibility() {
         if(serviceEnabled()) startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
@@ -349,6 +350,22 @@ class MainActivity : Activity() {
         header("Privacy & diagnostics")
         val c=card(content,p.surface,16,12); add(c,text("Private by design",20f,true)); caption(c,"TypeFocus inspects the current interface when you trigger a shortcut or press Enter with Smart Send enabled. No account, cloud or internet permission is required. Recent outcome records stay on your device.",8)
         val detail=card(content,p.surface,16,12); add(detail,text("Latest result",16f,true)); liveResult=text("",13f,false,p.muted); add(detail,liveResult!!,8)
+        val probe=card(content,p.surface,16,12)
+        add(probe,text("X-Ray key probe",18f,true))
+        caption(probe,"Temporary 30-second diagnostic. Stay on this page, then press Alt, Fn and Alt + Fn. Only these candidate key events are logged by the accessibility service. No text or other keys are recorded.",8)
+        button(probe,"Observe Alt + Fn (30 sec)",true,10) {
+            if(FocusService.connected && serviceEnabled() && hasWindowFocus()) {
+                XRayKeyProbe.arm(false)
+                Toast.makeText(this,"Observe armed — press Alt, Fn, Alt + Fn",Toast.LENGTH_SHORT).show()
+            } else Toast.makeText(this,"Enable TypeFocus Accessibility first",Toast.LENGTH_SHORT).show()
+        }
+        button(probe,"Consume Alt + Fn test (30 sec)",false,8) {
+            if(FocusService.connected && serviceEnabled() && hasWindowFocus()) {
+                XRayKeyProbe.arm(true)
+                Toast.makeText(this,"Consume test armed — press Alt + Fn",Toast.LENGTH_SHORT).show()
+            } else Toast.makeText(this,"Enable TypeFocus Accessibility first",Toast.LENGTH_SHORT).show()
+        }
+        button(probe,"Stop key probe",false,8) { XRayKeyProbe.disarm("manual stop") }
         button(content,"Export diagnostic report",true,14) {
             AlertDialog.Builder(this).setTitle("Export local diagnostics?").setMessage("The report contains shortcut settings, recent app package names, focus outcomes and timings. No message text or ordinary keystrokes. You choose where to save it.")
                 .setNegativeButton("Cancel",null).setPositiveButton("Export") { _,_->
