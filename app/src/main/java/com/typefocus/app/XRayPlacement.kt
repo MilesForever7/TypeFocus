@@ -4,6 +4,8 @@ package com.typefocus.app
 internal data class XRayBox(val left:Float,val top:Float,val right:Float,val bottom:Float) {
     val width get()=right-left
     val height get()=bottom-top
+    val cx:Float get()=(left+right)/2f
+    val cy:Float get()=(top+bottom)/2f
     fun contains(b:XRayBox)=b.left>=left && b.top>=top && b.right<=right && b.bottom<=bottom
     fun overlaps(b:XRayBox)=left<b.right && right>b.left && top<b.bottom && bottom>b.top
     fun expand(n:Float)=XRayBox(left-n,top-n,right+n,bottom+n)
@@ -22,7 +24,7 @@ internal object XRayPlacement {
         val gap=1.5f*density
         val allowance=3f*density
         val cornerGap=2f*density
-        val points=listOf(
+        val points=listOf<Pair<Float,Float>>(
             anchor.right+cornerGap to anchor.top-cornerGap,
             anchor.left-cornerGap to anchor.top-cornerGap,
             anchor.right+cornerGap to anchor.bottom+cornerGap,
@@ -57,7 +59,7 @@ internal object XRayPlacement {
         val half=size/2
         val gap=2f*density
         // Prefer immediately outside corners, then edge-aligned corners, never centre.
-        val points=listOf(
+        val points=listOf<Pair<Float,Float>>(
             anchor.right+half+gap to anchor.top+half,
             anchor.left-half-gap to anchor.top+half,
             anchor.right-half to anchor.top-half-gap,
