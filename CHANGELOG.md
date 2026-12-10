@@ -1,5 +1,12 @@
 ﻿# Changelog
 
+## v0.6.2 (X-Ray refinement; normal TypeFocus package)
+- 15dp corner/edge chips with central-icon avoidance and label collision checks; omit unsafe placements rather than cover controls. Native action target stays independent of chip geometry.
+- Recalculate live root, display and overlay viewport bounds, density and rotation on configuration/display/layout changes; reject stale geometry before any click.
+- Suppress unnamed editor containers with actual editable descendants, restrict geometry dedupe to ancestor/descendant pairs, use visible descendant image/text anchors for wide rows when unambiguous.
+- Coalesce content refreshes, avoid repainting identical labels, preserve keys for unchanged nodes even if their geometry moves. One bounded retry for incomplete dense scans, no partial or stale actions.
+- WhatsApp and Instagram device acceptance suite; no app-specific rules or extra permissions. Build and device validation pending.
+
 ## v0.6.1 (X-Ray prototype; normal TypeFocus package)
 - Opt-in Alt+Fn (verified scan 251, delivered keycode 113, live Alt meta) toggles a non-touchable accessibility label overlay.
 - Bounded foreground application scan, unique A–Z labels, native ACTION_CLICK, fresh node/window verification, event-driven refresh only while active.

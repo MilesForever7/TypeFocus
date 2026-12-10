@@ -68,7 +68,10 @@ class FocusService : AccessibilityService() {
         connected = true
         updateInputMethodFlag()
         prefs.edit().putLong(CONNECTION_CHANGED,SystemClock.elapsedRealtime()).apply()
-        Log.i(TAG,"Service connected; v0.6.1 X-Ray Prototype; configurable key filtering requested")
+        Log.i(TAG,"Service connected; v0.6.2 X-Ray Refinement; configurable key filtering requested")
+    }
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig); xray.geometryChanged()
     }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) { if(event!=null) xray.onEvent(event) }
     override fun onInterrupt() { xray.stop("interrupted"); pendingFocus?.let { main.removeCallbacks(it) }; pendingFocus=null; pendingHaptic?.let { main.removeCallbacks(it) }; pendingHaptic=null; engine.cancel() }
