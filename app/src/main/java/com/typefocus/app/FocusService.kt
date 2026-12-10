@@ -58,7 +58,7 @@ class FocusService : AccessibilityService() {
         if(key == ShortcutConfig.KEY || key == ShortcutConfig.MODS) cachedChord=ShortcutConfig.get(prefs)
         if(key == CONSUME || key == ShortcutConfig.EXCLUDED || key == ShortcutConfig.KEY || key == ShortcutConfig.MODS || key == SMART_SEND || key == ShortcutConfig.SEND_KEY || key == ShortcutConfig.SEND_MODS) onInterrupt()
         if(key == SMART_SEND) updateInputMethodFlag()
-        if(key == XRAY_ENABLED) xray.stop("preference changed")
+        if(key == XRAY_ENABLED || key == XRAY_THEME) xray.stop("preference changed")
     }
     override fun onServiceConnected() {
         super.onServiceConnected(); ShortcutConfig.migrate(prefs); consumed.clear(); onInterrupt()
@@ -68,7 +68,7 @@ class FocusService : AccessibilityService() {
         connected = true
         updateInputMethodFlag()
         prefs.edit().putLong(CONNECTION_CHANGED,SystemClock.elapsedRealtime()).apply()
-        Log.i(TAG,"Service connected; v0.6.2 X-Ray Refinement; configurable key filtering requested")
+        Log.i(TAG,"Service connected; v0.6.3 X-Ray Precision; configurable key filtering requested")
     }
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig); xray.geometryChanged()
@@ -129,7 +129,7 @@ class FocusService : AccessibilityService() {
             event.device?.isExternal==false) {
             val wasActive=xray.active
             onInterrupt()
-            if(!wasActive) xray.start(prefs.getStringSet(ShortcutConfig.EXCLUDED,emptySet()).orEmpty())
+            if(!wasActive) xray.start(prefs.getStringSet(ShortcutConfig.EXCLUDED,emptySet()).orEmpty(),prefs.getString(XRAY_THEME,"auto") ?: "auto")
             consumed.consume(event)
             return true
         } else if(xray.active && down) {
@@ -194,6 +194,7 @@ class FocusService : AccessibilityService() {
         const val OPENERS="experimental_openers"
         const val SMART_SEND="smart_send_v05"
         const val XRAY_ENABLED="xray_enabled_v061"
+        const val XRAY_THEME="xray_theme_v063"
         const val SEND_RESULT="smart_send_result_v05"
         const val FOCUS_RESULT="focus_result"
         const val LAST_RESULT="last_result"

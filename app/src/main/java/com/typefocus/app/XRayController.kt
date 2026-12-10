@@ -50,6 +50,8 @@ internal class XRayController(
     private var drawn=-1L
     private var overlay:LabelsView?=null
     private var targets=emptyList<Target>()
+    private var extended=false
+    private var theme="auto"
     private var retryUsed=false
     private var dirtySince=0L
     private var geometry:Geometry?=null
@@ -65,7 +67,7 @@ internal class XRayController(
     private val timeout=Runnable { stop("idle timeout") }
     private data class Fingerprint(val clazz:String,val id:String,val description:Int,val content:Int,val editable:Boolean)
     private data class Candidate(val node:Node,val bounds:Rect,val visible:Rect,val depth:Int,val stamp:Fingerprint,
-        val index:Int,val ancestors:List<Int>,val named:Boolean,val anchors:MutableList<Rect> = mutableListOf())
+        val index:Int,val ancestors:List<Int>,val parentIndex:Int,val named:Boolean,val anchors:MutableList<Rect> = mutableListOf())
     private data class Target(val key:Char,val candidate:Candidate,val chip:RectF)
     private data class Scan(val nodes:List<Candidate>,val complete:Boolean,val protected:Boolean,val visited:Int,val longOnly:Int,val disabled:Int)
 
@@ -107,7 +109,7 @@ internal class XRayController(
         return null
     }
 
-    fun start(blocked:Set<String>) {
+    fun start(blocked:Set<String>,labelTheme:String) {
         if(active) return
         try {
             val r=root() ?: return feedback("No supported active app window")
@@ -117,7 +119,7 @@ internal class XRayController(
                 origin=pkg; windowId=r.windowId; excluded=blocked.toSet()
             } finally { r.recycle() }
             active=true
-            retryUsed=false; dirtySince=0L
+            extended=false; theme=labelTheme; retryUsed=false; dirtySince=0L
             events(true)
             displays?.let { it.registerDisplayListener(displayListener,main); displayRegistered=true }
             renew()
@@ -168,17 +170,17 @@ internal class XRayController(
         }
     }
 
-    private data class Entry(val node:Node,val depth:Int,val ancestors:List<Int>)
+    private data class Entry(val node:Node,val depth:Int,val ancestors:List<Int>,val parentIndex:Int)
     private fun scan(r:Node,clip:Rect):Scan {
         val queue=ArrayDeque<Entry>()
         val kept=ArrayList<Candidate>()
         val deadline=SystemClock.uptimeMillis()+(if(retryUsed) RETRY_MS else SCAN_MS)
         var visited=0; var longOnly=0; var disabled=0; var complete=true; var sensitive=false
-        queue.add(Entry(Node.obtain(r),0,emptyList()))
+        queue.add(Entry(Node.obtain(r),0,emptyList(),-1))
         try {
             while(queue.isNotEmpty()) {
                 if(visited>=MAX_NODES || SystemClock.uptimeMillis()>=deadline) { complete=false; break }
-                val (n,depth,ancestors)=queue.removeFirst()
+                val (n,depth,ancestors,parentIndex)=queue.removeFirst()
                 try {
                     visited++
                     if(!sameWindow(n,r) || !n.isVisibleToUser) continue
@@ -191,7 +193,7 @@ internal class XRayController(
                     if(inView && !click && (n.isLongClickable || action(n,Node.ACTION_LONG_CLICK))) longOnly++
                     val isTarget=inView && clickable(n)
                     val named=!n.contentDescription.isNullOrBlank() || (!editable(n) && !n.text.isNullOrBlank())
-                    if(isTarget) kept.add(Candidate(Node.obtain(n),raw,visible,depth,fingerprint(n),visited,ancestors,named))
+                    if(isTarget) kept.add(Candidate(Node.obtain(n),raw,visible,depth,fingerprint(n),visited,ancestors,parentIndex,named))
                     // Visible noninteractive descendants may anchor a large click row visually.
                     // They are never substitute action targets.
                     if(inView && !isTarget && !editable(n) && n.childCount==0 && ancestors.isNotEmpty()) {
@@ -207,7 +209,7 @@ internal class XRayController(
                     for(i in 0 until n.childCount) {
                         if(visited+queue.size>=MAX_NODES || SystemClock.uptimeMillis()>=deadline) { complete=false; break }
                         val child=n.getChild(i) ?: continue
-                        queue.add(Entry(child,depth+1,childAncestors))
+                        queue.add(Entry(child,depth+1,childAncestors,visited))
                     }
                     if(!complete) break
                 } finally { n.recycle() }
@@ -227,25 +229,55 @@ internal class XRayController(
         val aa=area(a.visible); val bb=area(b.visible)
         return minOf(aa,bb)>0 && area(overlap)*100>=maxOf(aa,bb)*85
     }
+    private fun role(c:Candidate):Int {
+        val clazz=c.stamp.clazz.substringAfterLast('.')
+        return XRayPrecision.priority(clazz,c.stamp.editable,c.named,
+            c.visible.width()/density,c.visible.height()/density)
+    }
+    private fun sameMeaning(a:Candidate,b:Candidate):Boolean {
+        val x=a.stamp; val y=b.stamp
+        return (x.description!=0 && (x.description==y.description || x.description==y.content)) ||
+            (x.content!=0 && (x.content==y.content || x.content==y.description))
+    }
     private fun redundant(c:Candidate,all:List<Candidate>):Boolean {
-        if(c.stamp.editable || c.named) return false
+        if(c.stamp.editable) return false
         val clazz=c.stamp.clazz
         val container=clazz.endsWith("Layout") || clazz.endsWith("ViewGroup") || clazz=="android.view.View"
-        return container && all.any { c.index in it.ancestors && it.stamp.editable && c.visible.contains(it.visible) }
+        val descendants=all.filter { c.index in it.ancestors && c.visible.contains(it.visible) }
+        if(container && !c.named && descendants.any { it.stamp.editable }) return true
+        if(extended) return false
+        // Only suppress a wrapper when there is concrete hierarchy and semantic evidence.
+        // Distinct sibling actions remain available in Extended even if visually similar.
+        if(container && descendants.any { sameMeaning(c,it) && area(it.visible)*100>=area(c.visible)*45 }) return true
+        if(container && !c.named && descendants.size==1 && area(descendants[0].visible)*100>=area(c.visible)*55) return true
+        if(c.parentIndex>=0 && all.any { other ->
+            other.index!=c.index && other.parentIndex==c.parentIndex && sameMeaning(c,other) &&
+                role(other)<role(c) && XRayPrecision.near(box(c.visible),box(other.visible),dp(18f))
+        }) return true
+        return false
     }
     private fun anchor(c:Candidate):Rect {
         val b=c.visible
-        if(b.width()<=dp(140f) && b.height()<=dp(110f)) return b
-        val useful=c.anchors.filter { area(it)*100<area(b)*75 }
-            .distinct().sortedByDescending { area(it) }
-        val largest=useful.firstOrNull() ?: return b
-        if(useful.drop(1).any { area(it)*2>=area(largest) && !Rect.intersects(it,largest) }) return b
-        return largest
+        val useful=c.anchors.filter { area(it)*100<area(b)*80 }.distinct().sortedByDescending { area(it) }
+        val largest=useful.firstOrNull()
+        if(largest!=null && useful.drop(1).none { area(it)*2>=area(largest) && !Rect.intersects(it,largest) })
+            return largest
+        // Accessibility often exposes a padded hit box rather than actual icon pixels.
+        // Infer a centred glyph only for icon-like controls; never infer a click position.
+        val clazz=c.stamp.clazz.substringAfterLast('.')
+        val iconLike=clazz=="ImageButton" || clazz=="ImageView" ||
+            (clazz=="Button" && c.stamp.content==0 && c.named)
+        if(iconLike && b.height()<=dp(100f) && b.width()<=dp(150f)) {
+            val half=minOf(dp(13f),b.width()/2f,b.height()/2f)
+            val x=b.exactCenterX(); val y=b.exactCenterY()
+            return Rect((x-half).toInt(),(y-half).toInt(),(x+half).toInt(),(y+half).toInt())
+        }
+        return b
     }
     private fun box(r:Rect)=XRayBox(r.left.toFloat(),r.top.toFloat(),r.right.toFloat(),r.bottom.toFloat())
     private fun box(r:RectF)=XRayBox(r.left,r.top,r.right,r.bottom)
     private fun chip(c:Candidate,placed:List<RectF>,clip:Rect,obstacles:List<XRayBox>):RectF? {
-        val p=XRayPlacement.place(box(anchor(c)),box(clip),obstacles,placed.map { box(it) },density) ?: return null
+        val p=XRayPlacement.precise(box(anchor(c)),box(c.visible),box(clip),obstacles,placed.map { box(it) },density) ?: return null
         return RectF(p.left,p.top,p.right,p.bottom)
     }
     private fun rebuild() {
@@ -277,14 +309,13 @@ internal class XRayController(
                 retryUsed=false
                 val eligible=result.nodes.filterNot { redundant(it,result.nodes) }
                 val sorted=eligible.sortedWith(compareBy<Candidate>(
-                    { if(it.stamp.editable) 1 else 0 },
-                    { if(it.visible.width()<=dp(140f) && it.visible.height()<=dp(110f)) 0 else 1 },
-                    { area(it.visible) },{-it.depth},{it.visible.top},{it.visible.left}))
+                    { role(it) },{ it.visible.top },{ it.visible.left },{-it.depth},{area(it.visible)}))
+                val capacity=if(extended) XRayPolicy.CAPACITY else XRayPrecision.ESSENTIAL_CAPACITY
                 val distinct=ArrayList<Candidate>()
                 val positions=ArrayList<RectF>()
                 val obstacles=eligible.map { anchor(it) }.filter { it.width()<=dp(140f) && it.height()<=dp(110f) }.map { box(it) }
                 for(c in sorted) {
-                    if(distinct.size==XRayPolicy.CAPACITY) break
+                    if(distinct.size==capacity) break
                     if(distinct.any { duplicate(c,it) }) continue
                     val p=chip(c,positions,clip,obstacles) ?: continue
                     distinct.add(c); positions.add(p)
@@ -293,8 +324,18 @@ internal class XRayController(
                 val ordered=distinct.indices.sortedWith(compareBy<Int>({distinct[it].visible.top},{distinct[it].visible.left}))
                 val old=targets
                 val prior=ordered.map { i ->
-                    if(!sameSurface) null else old.firstOrNull { it.candidate.node==distinct[i].node &&
-                        it.candidate.stamp==distinct[i].stamp }?.key
+                    val c=distinct[i]
+                    val exact=if(sameSurface) old.firstOrNull { it.candidate.node==c.node && it.candidate.stamp==c.stamp } else null
+                    // Across windows retain a key only for a unique resource/semantic
+                    // identity at the same visual location. Never reuse its old action node.
+                    val persistent=if(c.stamp.id.isNotBlank() &&
+                        eligible.count { it.stamp==c.stamp }==1)
+                        old.filter { it.candidate.stamp==c.stamp &&
+                            XRayPrecision.near(box(it.candidate.visible),box(c.visible),dp(8f)) &&
+                            kotlin.math.abs(it.candidate.visible.exactCenterX()-c.visible.exactCenterX())<=dp(8f) &&
+                            kotlin.math.abs(it.candidate.visible.exactCenterY()-c.visible.exactCenterY())<=dp(8f) }.singleOrNull()
+                    else null
+                    (exact ?: persistent)?.key
                 }
                 val keys=XRayPolicy.keys(prior)
                 val next=ordered.mapIndexed { index,i ->
@@ -309,7 +350,7 @@ internal class XRayController(
                 if(targets.isEmpty()) { feedback("No exposed clickable controls"); return stop("no targets") }
                 val view=overlay ?: attachOverlay()
                 view.setLabels(targets.map { it.key to RectF(it.chip) },generation)
-                Log.i(TAG,"LABELS count="+targets.size+" omitted="+(result.nodes.size-targets.size)+" redundant="+
+                Log.i(TAG,"LABELS count="+targets.size+" omitted="+(result.nodes.size-targets.size)+" mode="+(if(extended) "extended" else "essential")+" redundant="+
                     (result.nodes.size-eligible.size)+" window="+windowId+" viewport="+geo.viewport.width()+"x"+geo.viewport.height())
                 if(service.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
                     targets.forEach { Log.i(TAG,"LABEL "+it.key+" class="+SmartSendObserver.safeClass(it.candidate.node)+
@@ -354,12 +395,22 @@ internal class XRayController(
             val xy=IntArray(2); getLocationOnScreen(xy)
             for((key,screen) in labels) {
                 val rect=RectF(screen).apply { offset(-xy[0].toFloat(),-xy[1].toFloat()) }
-                paint.style=Paint.Style.FILL; paint.color=Color.rgb(28,22,18)
+                val dark=service.resources.configuration.uiMode and
+                    android.content.res.Configuration.UI_MODE_NIGHT_MASK==android.content.res.Configuration.UI_MODE_NIGHT_YES
+                val lightChip=theme!="auto" || dark
+                val fill=when(theme) {
+                    "peach" -> Color.rgb(255,187,145)
+                    "mono" -> Color.rgb(225,228,232)
+                    else -> if(dark) Color.rgb(225,228,232) else Color.rgb(43,47,52)
+                }
+                val ink=if(lightChip) Color.rgb(24,27,31) else Color.WHITE
+                // Opposite-tone outer border preserves contrast over mixed photos.
+                paint.style=Paint.Style.FILL; paint.color=ink
                 canvas.drawRoundRect(rect,dp(3f),dp(3f),paint)
                 rect.inset(dp(0.8f),dp(0.8f))
-                paint.color=Color.rgb(255,187,145)
+                paint.color=fill
                 canvas.drawRoundRect(rect,dp(2.5f),dp(2.5f),paint)
-                paint.color=Color.rgb(28,22,18); paint.typeface=Typeface.DEFAULT_BOLD
+                paint.color=ink; paint.typeface=Typeface.DEFAULT_BOLD
                 paint.textSize=minOf(dp(11f),rect.height()*0.78f); paint.textAlign=Paint.Align.CENTER
                 canvas.drawText(key.toString(),rect.centerX(),rect.centerY()-(paint.ascent()+paint.descent())/2,paint)
             }
@@ -369,6 +420,13 @@ internal class XRayController(
     }
     fun key(e:KeyEvent):Boolean {
         if(!active) return false
+        if(e.keyCode==KeyEvent.KEYCODE_TAB && e.hasNoModifiers()) {
+            extended=!extended
+            renew()
+            Log.i(TAG,"MODE "+(if(extended) "extended" else "essential"))
+            invalidate(0L)
+            return true
+        }
         if(e.keyCode==KeyEvent.KEYCODE_BACK || e.keyCode==KeyEvent.KEYCODE_ESCAPE) { stop("dismissed"); return true }
         if(e.keyCode==KeyEvent.KEYCODE_ENTER || e.keyCode==KeyEvent.KEYCODE_NUMPAD_ENTER) { stop("typing resumed"); return true }
         if(e.keyCode !in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z) return false

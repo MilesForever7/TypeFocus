@@ -13,6 +13,44 @@ internal data class XRayBox(val left:Float,val top:Float,val right:Float,val bot
     }
 }
 internal object XRayPlacement {
+    /** A badge must belong to its owner, stay close to its visual anchor and
+     * avoid other compact targets. A failed placement is safer than a floating label. */
+    fun precise(anchor:XRayBox,owner:XRayBox,clip:XRayBox,obstacles:List<XRayBox>,placed:List<XRayBox>,density:Float):XRayBox? {
+        if(density<=0 || anchor.width<=0 || anchor.height<=0 || owner.width<=0 || owner.height<=0) return null
+        val side=15f*density
+        val half=side/2
+        val gap=1.5f*density
+        val allowance=3f*density
+        val cornerGap=2f*density
+        val points=listOf(
+            anchor.right+cornerGap to anchor.top-cornerGap,
+            anchor.left-cornerGap to anchor.top-cornerGap,
+            anchor.right+cornerGap to anchor.bottom+cornerGap,
+            anchor.left-cornerGap to anchor.bottom+cornerGap,
+            anchor.right to anchor.top,
+            anchor.left to anchor.top,
+            anchor.right to anchor.bottom,
+            anchor.left to anchor.bottom,
+            anchor.right-half to anchor.top+half,
+            anchor.left+half to anchor.top+half,
+            anchor.right-half to anchor.bottom-half,
+            anchor.left+half to anchor.bottom-half,
+            anchor.right+half+gap to anchor.cy,
+            anchor.left-half-gap to anchor.cy,
+            anchor.cx to anchor.top-half-gap,
+            anchor.cx to anchor.bottom+half+gap
+        )
+        val core=anchor.core()
+        for((x,y) in points) {
+            val b=XRayBox(x-half,y-half,x+half,y+half)
+            if(!clip.contains(b) || !owner.expand(allowance).contains(b)) continue
+            if(core.overlaps(b) || placed.any { it.overlaps(b.expand(gap)) }) continue
+            if(obstacles.any { other -> other!=anchor && other.core().overlaps(b) }) continue
+            return b
+        }
+        return null
+    }
+
     fun place(anchor:XRayBox,clip:XRayBox,obstacles:List<XRayBox>,placed:List<XRayBox>,density:Float):XRayBox? {
         if(density<=0 || anchor.width<=0 || anchor.height<=0 || clip.width<=0 || clip.height<=0) return null
         val size=15f*density

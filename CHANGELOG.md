@@ -1,5 +1,12 @@
 ﻿# Changelog
 
+## v0.6.3 (X-Ray precision; normal TypeFocus package)
+- Essential view prioritizes editors, buttons and meaningful controls, up to 18 labels. Plain Tab toggles Extended (up to 26) while X-Ray is active; original chords retain precedence.
+- Tighter owner-bound corner placement, descendant visual anchors and conservative centred glyph estimates for padded icon hit boxes. Omit ambiguous placements; native click validation unchanged.
+- Semantic wrapper and sibling filtering in Essential using hierarchy, geometry and matching exposed meaning; Extended restores secondary candidates except existing redundant editor wrappers and near-identical nested targets.
+- Retain keys across consecutive windows only for unique matching semantic/resource identity at nearly identical screen location; always use newly scanned nodes.
+- Auto neutral light/dark styling based on system configuration; selectable Monochrome and Peach. No screenshot sampling, new permissions, or app-specific rules. Local build and device tests pending.
+
 ## v0.6.2 (X-Ray refinement; normal TypeFocus package)
 - 15dp corner/edge chips with central-icon avoidance and label collision checks; omit unsafe placements rather than cover controls. Native action target stays independent of chip geometry.
 - Recalculate live root, display and overlay viewport bounds, density and rotation on configuration/display/layout changes; reject stale geometry before any click.
