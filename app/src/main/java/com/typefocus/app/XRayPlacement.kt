@@ -19,7 +19,7 @@ internal object XRayPlacement {
      * avoid other compact targets. A failed placement is safer than a floating label. */
     fun precise(anchor:XRayBox,owner:XRayBox,clip:XRayBox,obstacles:List<XRayBox>,placed:List<XRayBox>,density:Float):XRayBox? {
         if(density<=0 || anchor.width<=0 || anchor.height<=0 || owner.width<=0 || owner.height<=0) return null
-        val side=15f*density
+        val side=16f*density
         val half=side/2
         val gap=1.5f*density
         val allowance=3f*density

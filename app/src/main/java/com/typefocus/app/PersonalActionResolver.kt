@@ -139,7 +139,8 @@ internal class PersonalActionResolver(private val service:AccessibilityService) 
                     label(evidence)!=chosen.text || !PersonalCatalog.matches(action,chosen.id,chosen.desc,chosen.text) ||
                     !stillUnder(evidence,n) || locked())return "Control changed"
                 val accepted=n.performAction(Node.ACTION_CLICK)
-                if(accepted && PersonalFlowPolicy.supports(action.id) && profile.id!="phonepe")onMenu(before.toSet())
+                if(accepted && PersonalFlowPolicy.supports(action.id) && profile.id!="phonepe" &&
+                    (action.id!="inbox" || profile.id in setOf("whatsapp","openbubbles","instagram")))onMenu(before.toSet())
                 return if(accepted)"Action requested" else "App rejected action"
             } finally { current.recycle() }
         } catch(e:RuntimeException) {

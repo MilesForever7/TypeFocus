@@ -45,7 +45,8 @@ internal object ShortcutConfig {
             KeyEvent.KEYCODE_TAB, KeyEvent.KEYCODE_SLASH, KeyEvent.KEYCODE_PERIOD, KeyEvent.KEYCODE_COMMA,
             KeyEvent.KEYCODE_SEMICOLON, KeyEvent.KEYCODE_MINUS, KeyEvent.KEYCODE_EQUALS)
         // Alt+Tab and Meta+Tab are common OS window switching shortcuts; reserve them.
-        return supported && c.mods and MASK == c.mods &&
+        return supported && !(c.mods==KeyEvent.META_CTRL_ON && k in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z &&
+            PersonalFlowPolicy.protectEditing(('A'.code+k-KeyEvent.KEYCODE_A).toChar())) && c.mods and MASK == c.mods &&
             c.mods and (KeyEvent.META_ALT_ON or KeyEvent.META_CTRL_ON or KeyEvent.META_META_ON) != 0 &&
             !(k == KeyEvent.KEYCODE_TAB && c.mods and (KeyEvent.META_ALT_ON or KeyEvent.META_META_ON) != 0)
     }

@@ -1,5 +1,12 @@
 ﻿# Changelog
 
+## v0.7.2 (Communication First)
+- Permanently reserve native Fn+A/C/X/V/Z, move Attachments to Fn+F and Saved/Bookmarks to Fn+B. Migrate conflicting personal assignments without resetting profiles. Add messaging conversation-list, back, archived and main-chat functions.
+- Subtle is the default haptic setting for unset preferences; preserve explicitly chosen modes. Native X-Ray clicks also use configured feedback.
+- App labels use darker solid fills, light bold text and a slightly larger precise badge.
+- Attachment continuation recognizes Photo/Video and wider native rows; group-based menu isolation, modifier-only events no longer dismiss it, bounded retries and fresh group validation before one click. Instagram and messaging inbox continuation requires explicit conversation/list semantics and never guesses unnamed feed rows.
+- Full device validation pending. Automatic search-to-editor focus not included. No new permissions.
+
 ## v0.7.1 (Contextual Flow)
 - Personal shortcuts now use exact Ctrl modifiers from the built-in TitanKey (physical Fn); retain universal Focus/Send and Alt+Fn. Protect A/C/X/Z/V when input focus is editable or uncertain. Alt symbols pass through, including when the manual overlay is active.
 - App-themed X-Ray labels by linked profile, with previous label styles selectable. Existing users migrate to App colours once.

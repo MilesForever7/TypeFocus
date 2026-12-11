@@ -80,6 +80,7 @@ class MainActivity : Activity() {
         else Palette(hex("#FFF1E2"),hex("#191713"),hex("#69564B"),hex("#F5E4D3"),hex("#E4CDBB"),hex("#FFBB91"),hex("#191713"),hex("#FFF1E2"))
     override fun onCreate(savedInstanceState: Bundle?) {
         ShortcutConfig.migrate(prefs)
+        PersonalSettings.migrate(prefs)
         dark=when(prefs.getString(ShortcutConfig.THEME,"system")) { "dark"->true; "light"->false; else -> resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES }
         setTheme(if(dark) R.style.TypeFocusDark else R.style.TypeFocusLight)
         super.onCreate(savedInstanceState)
@@ -258,7 +259,7 @@ class MainActivity : Activity() {
         navigation(content,"Excluded apps") { show("excluded") }
         navigation(content,"Focus activity") { show("activity") }
         navigation(content,"Privacy & diagnostics") { show("diagnostics") }
-        caption(content,"Less tapping. More typing.  |  v0.7.1 Contextual Flow",18).gravity=Gravity.CENTER
+        caption(content,"Less tapping. More typing.  |  v0.7.2 Communication First",18).gravity=Gravity.CENTER
     }
     private data class LaunchApp(val name:String,val pkg:String)
     private fun launchApps():List<LaunchApp> {
@@ -278,7 +279,7 @@ class MainActivity : Activity() {
     }
     private fun startTrial() {
         AlertDialog.Builder(this).setTitle("Start your personal trial?")
-            .setMessage("Recommended Fn + letter shortcuts are active only on the built-in Titan keyboard in linked apps. Alt symbols remain native. Fn + A/C/X/Z/V stay native in focused or uncertain editors. Unavailable actions do nothing and show a short message. Calls, purchases and payment authorization are not offered. Switch off Personal shortcuts at any time.")
+            .setMessage("Recommended Fn + letter shortcuts are active only on the built-in Titan keyboard in linked apps. Alt symbols remain native. Fn + A/C/X/Z/V are always native. Unavailable actions do nothing and show a short message. Calls, purchases and payment authorization are not offered. Switch off Personal shortcuts at any time.")
             .setNegativeButton("Not now") { _,_-> if(page=="profiles") show("profiles") }
             .setPositiveButton("Start") { _,_->
                 autoLink(); prefs.edit().putBoolean(PersonalSettings.ENABLED,true).apply(); show("profiles")
@@ -315,7 +316,7 @@ class MainActivity : Activity() {
             if(pair.size==1) line.addView(View(this),LinearLayout.LayoutParams(0,1,1f))
             add(content,line,9)
         }
-        caption(content,"Enabled does not mean device-verified. Fn + A/C/X/Z/V remain native in focused or uncertain editors. Each function is an experimental native action.",14)
+        caption(content,"Enabled does not mean device-verified. Fn + A/C/X/Z/V are reserved for native editing. Each function is an experimental native action.",14)
     }
     private fun chooseApp(app:PersonalCatalog.Profile) {
         val apps=launchApps()
@@ -404,7 +405,7 @@ class MainActivity : Activity() {
         navigation(content,"Label style",prefs.getString(FocusService.XRAY_THEME,"app")?.replaceFirstChar { it.uppercase() }) {
             choice("X-Ray label style",arrayOf("App colours","Auto (system light/dark)","Monochrome","Peach"),arrayOf("app","auto","mono","peach"),FocusService.XRAY_THEME,"app") { show("xray") }
         }
-        caption(content,"App colours follow the foreground profile. Menu continuation labels only recognized new choices for up to ten seconds.",10)
+        caption(content,"App colours follow the foreground profile. Continuation labels only recognized menu options or conversation rows for up to ten seconds.",10)
     }
     private fun openAccessibility() {
         if(serviceEnabled()) startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
@@ -461,8 +462,8 @@ class MainActivity : Activity() {
         navigation(content,"Theme",when(prefs.getString(ShortcutConfig.THEME,"system")){"light"->"Light";"dark"->"Dark";else->"Follow system"}) {
             choice("Appearance",arrayOf("Follow system","Light","Dark"),arrayOf("system","light","dark"),ShortcutConfig.THEME,"system") { recreate() }
         }
-        navigation(content,"Haptic feedback",prefs.getString(ShortcutConfig.HAPTIC,"off")!!.replaceFirstChar { it.uppercase() }) {
-            choice("Haptic feedback",arrayOf("Off","Subtle","Standard"),arrayOf("off","subtle","standard"),ShortcutConfig.HAPTIC,"off") { show("preferences") }
+        navigation(content,"Haptic feedback",prefs.getString(ShortcutConfig.HAPTIC,"subtle")!!.replaceFirstChar { it.uppercase() }) {
+            choice("Haptic feedback",arrayOf("Off","Subtle","Standard"),arrayOf("off","subtle","standard"),ShortcutConfig.HAPTIC,"subtle") { show("preferences") }
         }
         caption(content,"A short pulse acknowledges your shortcut, even if no input is found. TypeFocus leaves unclear targets alone.",14)
         section("Service")

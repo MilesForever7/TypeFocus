@@ -28,7 +28,7 @@ class FocusService : AccessibilityService() {
     private var origin = ""
     private var cachedChord=ShortcutConfig.default
     private val personal by lazy { PersonalActionResolver(this) }
-    private val xray by lazy { XRayController(this) { active -> updateXRayEvents(active) } }
+    private val xray by lazy { XRayController(this,{ active -> updateXRayEvents(active) },{ vibrate() }) }
     private fun updateXRayEvents(active:Boolean) {
         val info=serviceInfo ?: return
         val mask=AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or AccessibilityEvent.TYPE_WINDOWS_CHANGED or
@@ -62,7 +62,7 @@ class FocusService : AccessibilityService() {
         if(key == XRAY_ENABLED || key == XRAY_THEME || key==PersonalSettings.ENABLED || key?.startsWith(PersonalSettings.PREFIX)==true) xray.stop("preference changed")
     }
     override fun onServiceConnected() {
-        super.onServiceConnected(); ShortcutConfig.migrate(prefs); consumed.clear(); onInterrupt()
+        super.onServiceConnected(); ShortcutConfig.migrate(prefs); PersonalSettings.migrate(prefs); consumed.clear(); onInterrupt()
         if(!prefs.getBoolean("personal_flow_theme_migrated_v071",false)) {
             prefs.edit().putString(XRAY_THEME,"app").putBoolean("personal_flow_theme_migrated_v071",true).apply()
         }
@@ -72,7 +72,7 @@ class FocusService : AccessibilityService() {
         connected = true
         updateInputMethodFlag()
         prefs.edit().putLong(CONNECTION_CHANGED,SystemClock.elapsedRealtime()).apply()
-        Log.i(TAG,"Service connected; v0.7.1 Contextual Flow; configurable key filtering requested")
+        Log.i(TAG,"Service connected; v0.7.2 Communication First; configurable key filtering requested")
     }
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig); xray.geometryChanged()
@@ -101,55 +101,8 @@ class FocusService : AccessibilityService() {
         val blocked = prefs.getStringSet(ShortcutConfig.EXCLUDED,emptySet()).orEmpty()
         return blocked.isEmpty() || (pkg!=null && pkg !in blocked)
     }
-    // Return null when window/focus ownership cannot be established.
-    private fun editingFocus(pkg:String):Boolean? {
-        try {
-            val root=rootInActiveWindow ?: return null
-            try {
-                val w=root.window
-                val valid=try { w!=null && w.isActive && w.type==AccessibilityWindowInfo.TYPE_APPLICATION &&
-                    w.displayId==0 && root.packageName?.toString()==pkg } finally { w?.recycle() }
-                if(!valid)return null
-                val focus=root.findFocus(android.view.accessibility.AccessibilityNodeInfo.FOCUS_INPUT)
-                if(focus==null) {
-                    val all=windows
-                    try {
-                        if(all.any { it.type==AccessibilityWindowInfo.TYPE_INPUT_METHOD && (it.isActive || it.isFocused) })return null
-                    } finally { all.forEach { it.recycle() } }
-                    // A complete bounded scan distinguishes absence of input focus from a failed lookup.
-                    val queue=java.util.ArrayDeque<android.view.accessibility.AccessibilityNodeInfo>()
-                    queue.add(android.view.accessibility.AccessibilityNodeInfo.obtain(root))
-                    val deadline=SystemClock.uptimeMillis()+120L
-                    var visited=0
-                    try {
-                        while(queue.isNotEmpty()) {
-                            if(visited>=700 || SystemClock.uptimeMillis()>=deadline)return null
-                            val n=queue.removeFirst()
-                            try {
-                                visited++
-                                if(n.windowId!=root.windowId || n.packageName!=root.packageName || !n.isVisibleToUser)continue
-                                if(n.isFocused && (n.isPassword || n.isEditable ||
-                                    n.actionList.any { it.id==android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT } ||
-                                    n.className?.toString()?.endsWith("EditText")==true))return true
-                                for(i in 0 until n.childCount) {
-                                    if(visited+queue.size>=700 || SystemClock.uptimeMillis()>=deadline)return null
-                                    n.getChild(i)?.let { queue.add(it) }
-                                }
-                            } finally { n.recycle() }
-                        }
-                        return false
-                    } finally { queue.forEach { it.recycle() } }
-                }
-                try {
-                    if(!focus.isFocused || focus.windowId!=root.windowId || focus.packageName!=root.packageName)return null
-                    return focus.isPassword || focus.isEditable || focus.actionList.any { it.id==android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT } ||
-                        focus.className?.toString()?.endsWith("EditText")==true
-                } finally { focus.recycle() }
-            } finally { root.recycle() }
-        } catch(_:RuntimeException) { return null }
-    }
     private fun vibrate() {
-        val mode = prefs.getString(ShortcutConfig.HAPTIC,"off")
+        val mode = prefs.getString(ShortcutConfig.HAPTIC,"subtle")
         if(mode=="off") return
         try {
             val v=getSystemService(Vibrator::class.java) ?: return
@@ -172,6 +125,12 @@ class FocusService : AccessibilityService() {
         }
         val chord=cachedChord
         val down=event.action==KeyEvent.ACTION_DOWN && event.repeatCount==0
+        if(down && event.device?.let { !it.isExternal && it.name=="TitanKey" }==true &&
+            event.keyCode in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z && event.hasModifiers(KeyEvent.META_CTRL_ON) &&
+            PersonalFlowPolicy.protectEditing(('A'.code+event.keyCode-KeyEvent.KEYCODE_A).toChar())) {
+            xray.stop("native editing shortcut")
+            return false
+        }
         val sendChord=prefs.getBoolean(SMART_SEND,false) && ShortcutConfig.getSend(prefs).matches(event)
         // Preserve configured Focus/Send chords even inside X-Ray.
         if(down && (chord.matches(event) || sendChord)) xray.stop("existing shortcut")
@@ -193,12 +152,7 @@ class FocusService : AccessibilityService() {
                     val action=PersonalSettings.action(prefs,profile,event)
                     if(action!=null) {
                         val letter=('A'.code+event.keyCode-KeyEvent.KEYCODE_A).toChar()
-                        val editing=if(PersonalFlowPolicy.protectEditing(letter)) editingFocus(pkg) else false
-                        if(!PersonalFlowPolicy.allowFn(true,true,letter,editing!=null,editing==true)) {
-                            xray.stop("native editing shortcut")
-                            Log.i("TypeFocusPersonal","Native editing preserved "+letter+" focus="+(if(editing==null) "unknown" else "editing"))
-                            return false
-                        }
+                        if(!PersonalFlowPolicy.allowFn(true,true,letter,true,false))return false
                         Log.i("TypeFocusPersonal","Fn chord "+letter+" code="+event.keyCode+" meta=0x"+Integer.toHexString(event.metaState))
                         consumed.consume(event)
                         onInterrupt()

@@ -8,7 +8,7 @@ class PersonalCatalogTest {
         for(p in PersonalCatalog.profiles) {
             assertEquals(p.actions.size,p.actions.map { it.id }.distinct().size)
             assertEquals(p.actions.size,p.actions.map { it.key }.distinct().size)
-            assertTrue(p.actions.none { it.labels.isEmpty() || it.key !in 'A'..'Z' })
+            assertTrue(p.actions.none { it.labels.isEmpty() || it.key !in 'A'..'Z' || PersonalFlowPolicy.protectEditing(it.key) })
         }
     }
     @Test fun nativeSemanticMatchingIsExact() {
