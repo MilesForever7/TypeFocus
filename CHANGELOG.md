@@ -1,5 +1,12 @@
 ﻿# Changelog
 
+## v0.7.1 (Contextual Flow)
+- Personal shortcuts now use exact Ctrl modifiers from the built-in TitanKey (physical Fn); retain universal Focus/Send and Alt+Fn. Protect A/C/X/Z/V when input focus is editable or uncertain. Alt symbols pass through, including when the manual overlay is active.
+- App-themed X-Ray labels by linked profile, with previous label styles selectable. Existing users migrate to App colours once.
+- Attachment and overflow actions request an automatic, bounded ten-second continuation only for newly exposed, unique, known menu choices with a shared container. Native click, then stop; no arbitrary picker/photo labeling. Reject stale menus with a fresh scan; cancel on app/menu changes or unassigned/non-letter key. No gesture fallback.
+- Expand conservative exact aliases and native button/compact text-child matching; structural failure diagnostics (no raw text/descriptions). Previously failed targets remain device-unverified.
+- Full Android compilation and Titan testing pending. No new permissions.
+
 ## v0.7.0 (Personal Edition; normal TypeFocus package)
 - Nine themed app profiles, recommended shortcuts, optional function library, editable Alt + letter bindings, per-profile reset, explicit trial toggle and linked-package selection. Exact unique launcher-label linking for OpenBubbles and LastWave if available.
 - Personal actions use a bounded foreground scan with exact semantic evidence, unique native target resolution, compact parent fallback, fresh target/window validation and one native click. No coordinate injection, background polling, new permissions, or automatic retry. Native acceptance is not verification.

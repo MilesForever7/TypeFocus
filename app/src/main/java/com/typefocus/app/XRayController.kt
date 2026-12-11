@@ -53,6 +53,8 @@ internal class XRayController(
     private var extended=false
     private var emptyNotified=false
     private var theme="auto"
+    private data class Continuation(val action:String,val before:Set<String>,val until:Long,var shown:Boolean=false,var waited:Boolean=false)
+    private var continuation:Continuation?=null
     private var retryUsed=false
     private var dirtySince=0L
     private var geometry:Geometry?=null
@@ -65,11 +67,11 @@ internal class XRayController(
     }
     private data class Geometry(val root:Rect,val display:Rect,val viewport:Rect,val density:Float,val rotation:Int)
     private val refresh=Runnable { if(active) rebuild() }
-    private val timeout=Runnable { stop("idle timeout") }
+    private val timeout=Runnable { stop(if(continuation!=null) "flow timeout" else "idle timeout") }
     private data class Fingerprint(val clazz:String,val id:String,val description:Int,val content:Int,val editable:Boolean)
     private data class Candidate(val node:Node,val bounds:Rect,val visible:Rect,val depth:Int,val stamp:Fingerprint,
         val index:Int,val ancestors:List<Int>,val parentIndex:Int,val named:Boolean,
-        val context:XRayContext.Item,val anchors:MutableList<Rect> = mutableListOf())
+        val context:XRayContext.Item,val anchors:MutableList<Rect> = mutableListOf(),val menuRole:String?=null)
     private data class Target(val key:Char,val candidate:Candidate,val chip:RectF)
     private data class Scan(val nodes:List<Candidate>,val complete:Boolean,val protected:Boolean,val visited:Int,val longOnly:Int,val disabled:Int)
 
@@ -121,6 +123,7 @@ internal class XRayController(
                 origin=pkg; windowId=r.windowId; excluded=blocked.toSet()
             } finally { r.recycle() }
             active=true
+            continuation=null
             extended=false; emptyNotified=false; theme=labelTheme; retryUsed=false; dirtySince=0L
             events(true)
             displays?.let { it.registerDisplayListener(displayListener,main); displayRegistered=true }
@@ -128,9 +131,27 @@ internal class XRayController(
             rebuild()
         } catch(e:RuntimeException) { stop("start error "+e.javaClass.simpleName) }
     }
+    fun startContinuation(pkg:String,action:String,before:Set<String>,blocked:Set<String>,labelTheme:String) {
+        if(active || pkg in blocked || !PersonalFlowPolicy.supports(action))return
+        try {
+            val r=root() ?: return
+            try {
+                if(r.packageName?.toString()!=pkg)return
+                origin=pkg; windowId=r.windowId; excluded=blocked.toSet()
+            } finally { r.recycle() }
+            active=true; extended=false; emptyNotified=false; theme=labelTheme; retryUsed=false; dirtySince=0L
+            continuation=Continuation(action,before,SystemClock.uptimeMillis()+PersonalFlowPolicy.WINDOW_MS)
+            events(true)
+            displays?.let { it.registerDisplayListener(displayListener,main); displayRegistered=true }
+            main.postDelayed(timeout,PersonalFlowPolicy.WINDOW_MS)
+            invalidate(160L)
+            Log.i(TAG,"FLOW start "+action)
+        } catch(e:RuntimeException) { stop("flow start error "+e.javaClass.simpleName) }
+    }
     fun stop(reason:String) {
         if(!active) return
         active=false
+        continuation=null
         if(displayRegistered) { try { displays?.unregisterDisplayListener(displayListener) } catch(_:RuntimeException) {} }
         displayRegistered=false; geometry=null; dirtySince=0L; retryUsed=false
         main.removeCallbacks(refresh); main.removeCallbacks(timeout)
@@ -146,7 +167,7 @@ internal class XRayController(
         Log.i(TAG,"BLOCK "+message)
         Toast.makeText(service,message,Toast.LENGTH_SHORT).show()
     }
-    private fun renew() { main.removeCallbacks(timeout); main.postDelayed(timeout,IDLE_MS) }
+    private fun renew() { if(continuation!=null)return; main.removeCallbacks(timeout); main.postDelayed(timeout,IDLE_MS) }
     private fun invalidate(delay:Long,hide:Boolean=true) {
         if(!active) return
         val now=SystemClock.uptimeMillis()
@@ -205,10 +226,26 @@ internal class XRayController(
                         val edit=editable(n)
                         val functional=XRayContext.functional(id,if(edit) "" else n.contentDescription?.toString().orEmpty(),clazz,edit)
                         val context=XRayContext.Item(visited,path,edit,functional)
-                        kept.add(Candidate(Node.obtain(n),raw,visible,depth,fingerprint(n),visited,ancestors,parentIndex,named,context))
+                        val menuRole=continuation?.let { flow ->
+                            if(edit)null else PersonalFlowPolicy.role(flow.action,id,n.contentDescription?.toString().orEmpty(),n.text?.toString().orEmpty())
+                        }
+                        kept.add(Candidate(Node.obtain(n),raw,visible,depth,fingerprint(n),visited,ancestors,parentIndex,named,context,menuRole=menuRole))
                     }
                     // Visible noninteractive descendants may anchor a large click row visually.
                     // They are never substitute action targets.
+                    // Menu tile labels may be non-clickable children of a compact native target.
+                    if(inView && !isTarget && !editable(n) && ancestors.isNotEmpty() && continuation!=null) {
+                        val role=PersonalFlowPolicy.role(continuation!!.action,id,n.contentDescription?.toString().orEmpty(),n.text?.toString().orEmpty())
+                        if(role!=null) {
+                            val index=kept.indexOfLast { it.index==ancestors.last() }
+                            if(index>=0) {
+                                val parent=kept[index]
+                                if(parent.visible.contains(visible) && parent.visible.width()<=dp(180f) && parent.visible.height()<=dp(120f) &&
+                                    depth-parent.depth<=3 && !PersonalCatalog.riskyControl(parent.stamp.id,parent.node.contentDescription?.toString().orEmpty()))
+                                    kept[index]=parent.copy(menuRole=if(parent.menuRole==null || parent.menuRole==role) role else "!ambiguous")
+                            }
+                        }
+                    }
                     if(inView && !isTarget && !editable(n) && n.childCount==0 && ancestors.isNotEmpty()) {
                         val clazz=n.className?.toString().orEmpty()
                         if((clazz.endsWith("ImageView") || clazz.endsWith("TextView") && named) &&
@@ -321,8 +358,27 @@ internal class XRayController(
                     feedback("Screen scan incomplete"); return stop("scan budget")
                 }
                 retryUsed=false
-                val contextual=if(extended) emptyMap<Int,String>() else XRayContext.hidden(result.nodes.map { it.context },density)
-                val eligible=result.nodes.filterNot { it.index in contextual || redundant(it,result.nodes) }
+                val flow=continuation
+                if(flow!=null && SystemClock.uptimeMillis()>=flow.until)return stop("flow timeout")
+                val contextual=if(extended || flow!=null) emptyMap<Int,String>() else XRayContext.hidden(result.nodes.map { it.context },density)
+                val eligible=if(flow==null)result.nodes.filterNot { it.index in contextual || redundant(it,result.nodes) } else {
+                    val menu=result.nodes.filter { it.menuRole!=null && it.menuRole!="!ambiguous" && !it.stamp.editable &&
+                        it.visible.width()<=dp(180f) && it.visible.height()<=dp(120f) }
+                    val roles=PersonalFlowPolicy.newRoles(menu.mapNotNull { it.menuRole },flow.before)
+                    val candidates=menu.filter { it.menuRole in roles }
+                    // Require a coherent group of at least two new choices with a shared container.
+                    val common=candidates.firstOrNull()?.context?.path?.map { it.index }?.filter { idx ->
+                        candidates.all { c -> c.context.path.any { it.index==idx } }
+                    }.orEmpty()
+                    val group=candidates.size>=2 && common.size>=2
+                    if(!group) {
+                        if(!flow.shown && SystemClock.uptimeMillis()<flow.until-8_800L) {
+                            if(!flow.waited) { flow.waited=true; invalidate(380L); return }
+                        }
+                        return stop("flow menu not confirmed")
+                    }
+                    candidates
+                }
                 val sorted=eligible.sortedWith(compareBy<Candidate>(
                     { role(it) },{ it.visible.top },{ it.visible.left },{-it.depth},{area(it.visible)}))
                 val capacity=XRayPolicy.CAPACITY
@@ -338,7 +394,8 @@ internal class XRayController(
                     distinct.add(c); positions.add(p)
                 }
                 // Reading order for newly assigned keys, while retaining unchanged labels.
-                val ordered=distinct.indices.sortedWith(compareBy<Int>({distinct[it].visible.top},{distinct[it].visible.left}))
+                val ordered=if(flow==null)distinct.indices.sortedWith(compareBy<Int>({distinct[it].visible.top},{distinct[it].visible.left}))
+                    else distinct.indices.sortedWith(compareBy<Int>({(distinct[it].visible.exactCenterY()/dp(24f)).toInt()},{distinct[it].visible.left}))
                 val old=targets
                 val prior=ordered.map { i ->
                     val c=distinct[i]
@@ -354,7 +411,17 @@ internal class XRayController(
                     else null
                     (exact ?: persistent)?.key
                 }
-                val keys=XRayPolicy.keys(prior)
+                val keys=if(flow==null)XRayPolicy.keys(prior) else ordered.indices.map { ('A'.code+it).toChar() }
+                if(flow!=null) {
+                    if(ordered.size<2)return stop("flow insufficient placed choices")
+                    if(flow.shown && (old.size!=ordered.size || ordered.indices.any { i ->
+                        val c=distinct[ordered[i]]
+                        val previous=old[i].candidate
+                        previous.menuRole!=c.menuRole || previous.stamp!=c.stamp || previous.bounds!=c.bounds ||
+                            previous.node!=c.node
+                    }))return stop("flow menu changed")
+                    flow.shown=true
+                }
                 val next=ordered.mapIndexed { index,i ->
                     val c=distinct[i]
                     Target(keys[index],c.copy(node=Node.obtain(c.node)),positions[i])
@@ -373,7 +440,7 @@ internal class XRayController(
                 emptyNotified=false
                 val view=overlay ?: attachOverlay()
                 view.setLabels(targets.map { it.key to RectF(it.chip) },generation)
-                Log.i(TAG,"LABELS count="+targets.size+" omitted="+(result.nodes.size-targets.size)+" mode="+(if(extended) "extended" else "essential")+" redundant="+
+                Log.i(TAG,"LABELS count="+targets.size+" omitted="+(result.nodes.size-targets.size)+" mode="+(if(flow!=null) "continuation" else if(extended) "extended" else "essential")+" redundant="+
                     (result.nodes.size-eligible.size)+" window="+windowId+" viewport="+geo.viewport.width()+"x"+geo.viewport.height())
                 if(service.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
                     targets.forEach { Log.i(TAG,"LABEL "+it.key+" class="+SmartSendObserver.safeClass(it.candidate.node)+
@@ -421,14 +488,18 @@ internal class XRayController(
                 val dark=service.resources.configuration.uiMode and
                     android.content.res.Configuration.UI_MODE_NIGHT_MASK==android.content.res.Configuration.UI_MODE_NIGHT_YES
                 val lightChip=theme!="auto" || dark
-                val fill=when(theme) {
+                val app=if(theme=="app") PersonalSettings.profile(service.getSharedPreferences(FocusService.PREFS,0),origin) else null
+                val fill=if(app!=null) Color.parseColor(app.bg) else when(theme) {
                     "peach" -> Color.rgb(255,187,145)
                     "mono" -> Color.rgb(225,228,232)
                     else -> if(dark) Color.rgb(225,228,232) else Color.rgb(43,47,52)
                 }
-                val ink=if(lightChip) Color.rgb(24,27,31) else Color.WHITE
+                val ink=if(app!=null) Color.parseColor(app.fg) else if(theme=="app") {
+                    if(dark) Color.rgb(24,27,31) else Color.WHITE
+                } else if(lightChip) Color.rgb(24,27,31) else Color.WHITE
+                val border=if(app!=null) Color.parseColor(app.accent) else ink
                 // Opposite-tone outer border preserves contrast over mixed photos.
-                paint.style=Paint.Style.FILL; paint.color=ink
+                paint.style=Paint.Style.FILL; paint.color=border
                 canvas.drawRoundRect(rect,dp(3f),dp(3f),paint)
                 rect.inset(dp(0.8f),dp(0.8f))
                 paint.color=fill
@@ -443,6 +514,50 @@ internal class XRayController(
     }
     fun key(e:KeyEvent):Boolean {
         if(!active) return false
+        val flow=continuation
+        if(flow!=null) {
+            if(SystemClock.uptimeMillis()>=flow.until) { stop("flow timeout");return false }
+            if(!e.hasNoModifiers() || e.keyCode !in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z ||
+                drawn!=generation) { stop("flow dismissed by key");return false }
+            val letter=('A'.code+e.keyCode-KeyEvent.KEYCODE_A).toChar()
+            val hit=targets.firstOrNull { it.key==letter } ?: run { stop("flow unassigned key");return false }
+            try {
+                val r=root() ?: run { stop("flow window unavailable");return false }
+                try {
+                    if(r.packageName?.toString()!=origin || r.windowId!=windowId || origin in excluded || geometry(r)!=geometry ||
+                        targets.any { t ->
+                            val n=t.candidate.node
+                            !n.refresh() || !sameWindow(n,r) || !clickable(n) || protected(n) ||
+                                bounds(n)!=t.candidate.bounds || fingerprint(n)!=t.candidate.stamp
+                        }) { stop("flow stale menu");return false }
+                    // Re-scan on selection: parent semantics can originate from a child,
+                    // so a parent fingerprint alone is insufficient to prove menu identity.
+                    val geo=geometry(r)
+                    val clip=Rect(geo.root)
+                    if(!clip.intersect(geo.display) || !clip.intersect(geo.viewport)) { stop("flow empty viewport");return false }
+                    val fresh=scan(r,clip)
+                    try {
+                        if(!fresh.complete || fresh.protected || targets.any { target ->
+                            val c=target.candidate
+                            fresh.nodes.count { it.menuRole==c.menuRole }!=1 ||
+                                fresh.nodes.none { it.node==c.node && it.menuRole==c.menuRole && it.stamp==c.stamp && it.bounds==c.bounds }
+                        }) { stop("flow menu no longer confirmed");return false }
+                        val node=Node.obtain(hit.candidate.node)
+                        try {
+                            stop("flow selection")
+                            val accepted=try { node.performAction(Node.ACTION_CLICK) } catch(_:RuntimeException) { false }
+                            Log.i(TAG,"FLOW CLICK "+letter+" accepted="+accepted)
+                            if(!accepted)feedback("Control rejected native click")
+                        } finally { node.recycle() }
+                        return true
+                    } finally { fresh.nodes.forEach { it.node.recycle() } }
+                } finally { r.recycle() }
+            } catch(_:RuntimeException) { stop("flow click error");return false }
+        }
+        // Preserve the physical symbol layer even when manual X-Ray is visible.
+        if(e.keyCode in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z && !e.hasNoModifiers()) {
+            stop("modified letter"); return false
+        }
         if(e.keyCode==KeyEvent.KEYCODE_TAB && e.hasNoModifiers()) {
             extended=!extended
             emptyNotified=false

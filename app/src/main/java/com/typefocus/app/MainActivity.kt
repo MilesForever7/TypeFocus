@@ -258,7 +258,7 @@ class MainActivity : Activity() {
         navigation(content,"Excluded apps") { show("excluded") }
         navigation(content,"Focus activity") { show("activity") }
         navigation(content,"Privacy & diagnostics") { show("diagnostics") }
-        caption(content,"Less tapping. More typing.  |  v0.7.0 Personal Edition",18).gravity=Gravity.CENTER
+        caption(content,"Less tapping. More typing.  |  v0.7.1 Contextual Flow",18).gravity=Gravity.CENTER
     }
     private data class LaunchApp(val name:String,val pkg:String)
     private fun launchApps():List<LaunchApp> {
@@ -278,7 +278,7 @@ class MainActivity : Activity() {
     }
     private fun startTrial() {
         AlertDialog.Builder(this).setTitle("Start your personal trial?")
-            .setMessage("Recommended Alt + letter shortcuts will be intercepted only in linked apps. They may replace existing keyboard symbols or shortcuts. Unavailable actions do nothing and show a short message. Calls, purchases and payment authorization are not offered. Switch off Personal shortcuts at any time.")
+            .setMessage("Recommended Fn + letter shortcuts are active only on the built-in Titan keyboard in linked apps. Alt symbols remain native. Fn + A/C/X/Z/V stay native in focused or uncertain editors. Unavailable actions do nothing and show a short message. Calls, purchases and payment authorization are not offered. Switch off Personal shortcuts at any time.")
             .setNegativeButton("Not now") { _,_-> if(page=="profiles") show("profiles") }
             .setPositiveButton("Start") { _,_->
                 autoLink(); prefs.edit().putBoolean(PersonalSettings.ENABLED,true).apply(); show("profiles")
@@ -289,7 +289,7 @@ class MainActivity : Activity() {
         header("App profiles")
         caption(content,"Your curated functions. Add or remove shortcuts without changing the universal engine.",6)
         val trial=card(content,p.surface,14,12)
-        toggle(trial,"Personal shortcuts","Turn off to restore normal Alt + letter behaviour.",prefs.getBoolean(PersonalSettings.ENABLED,false)) { on->
+        toggle(trial,"Personal shortcuts","Turn off to restore normal Fn + letter behaviour.",prefs.getBoolean(PersonalSettings.ENABLED,false)) { on->
             if(on) startTrial() else { prefs.edit().putBoolean(PersonalSettings.ENABLED,false).apply(); show("profiles") }
         }
         section("Your applications")
@@ -315,7 +315,7 @@ class MainActivity : Activity() {
             if(pair.size==1) line.addView(View(this),LinearLayout.LayoutParams(0,1,1f))
             add(content,line,9)
         }
-        caption(content,"Enabled does not mean device-verified. Each function is an experimental native action.",14)
+        caption(content,"Enabled does not mean device-verified. Fn + A/C/X/Z/V remain native in focused or uncertain editors. Each function is an experimental native action.",14)
     }
     private fun chooseApp(app:PersonalCatalog.Profile) {
         val apps=launchApps()
@@ -364,16 +364,16 @@ class MainActivity : Activity() {
         val conflict=PersonalSettings.conflict(prefs,app,a,k)
         val last=prefs.getString("personal_last_"+app.id+"_"+a.id,null)
         val panel=card(content,p.surface,12,8)
-        toggle(panel,a.title,"Alt + "+k+" · "+(if(conflict && on) "Key conflict — inactive" else if(last!=null) last else "Not tested on this phone"),on) { enabled->
+        toggle(panel,a.title,"Fn + "+k+" · "+(if(conflict && on) "Key conflict — inactive" else if(last!=null) last else "Not tested on this phone"),on) { enabled->
             if(PersonalSettings.set(prefs,app,a,enabled,k))show("profile:"+app.id)
             else chooseKey(app,a,true)
         }
-        navigation(panel,if(on) "Change shortcut" else "Choose key and add", "Alt + "+k) { chooseKey(app,a,true) }
+        navigation(panel,if(on) "Change shortcut" else "Choose key and add", "Fn + "+k) { chooseKey(app,a,true) }
     }
     private fun chooseKey(app:PersonalCatalog.Profile,a:PersonalCatalog.Action,on:Boolean) {
         val available=('A'..'Z').filter { !PersonalSettings.conflict(prefs,app,a,it) }
         if(available.isEmpty()) { Toast.makeText(this,"No free keys in this profile",Toast.LENGTH_SHORT).show(); show("profile:"+app.id); return }
-        val options=available.map { "Alt + "+it }.toTypedArray()
+        val options=available.map { "Fn + "+it }.toTypedArray()
         AlertDialog.Builder(this).setTitle(a.title)
             .setSingleChoiceItems(options,available.indexOf(PersonalSettings.key(prefs,app,a))) { dialog,i->
                 if(PersonalSettings.set(prefs,app,a,on,available[i])) { dialog.dismiss();show("profile:"+app.id) }
@@ -383,7 +383,7 @@ class MainActivity : Activity() {
     }
     private fun personalShortcuts() {
         header("Personal shortcuts")
-        caption(content,"Alt + letter assignments are independent per app. Universal Focus and Send take precedence.",6)
+        caption(content,"Fn + letter assignments are independent per app. Universal Focus and Send take precedence.",6)
         for(app in PersonalCatalog.profiles) {
             val active=app.actions.filter { PersonalSettings.enabled(prefs,app,it) }
             val panel=card(content,p.surface,14,10)
@@ -391,7 +391,7 @@ class MainActivity : Activity() {
             for(a in active) {
                 val k=PersonalSettings.key(prefs,app,a)
                 val conflict=PersonalSettings.conflict(prefs,app,a,k)
-                caption(panel,"Alt + "+k+"  ·  "+a.title+(if(conflict) "  ·  Conflict" else ""),7)
+                caption(panel,"Fn + "+k+"  ·  "+a.title+(if(conflict) "  ·  Conflict" else ""),7)
             }
             navigation(panel,"Manage profile") { show("profile:"+app.id) }
         }
@@ -401,15 +401,15 @@ class MainActivity : Activity() {
         caption(content,"Use the universal overlay only when a direct shortcut isn't available.",8)
         val panel=card(content,p.surface,14,10)
         toggle(panel,"X-Ray Mode","Alt + Fn opens Essential. Tab toggles Extended. Back exits.",prefs.getBoolean(FocusService.XRAY_ENABLED,false)) { prefs.edit().putBoolean(FocusService.XRAY_ENABLED,it).apply() }
-        navigation(content,"Label style",prefs.getString(FocusService.XRAY_THEME,"auto")?.replaceFirstChar { it.uppercase() }) {
-            choice("X-Ray label style",arrayOf("Auto (system light/dark)","Monochrome","Peach"),arrayOf("auto","mono","peach"),FocusService.XRAY_THEME,"auto") { show("xray") }
+        navigation(content,"Label style",prefs.getString(FocusService.XRAY_THEME,"app")?.replaceFirstChar { it.uppercase() }) {
+            choice("X-Ray label style",arrayOf("App colours","Auto (system light/dark)","Monochrome","Peach"),arrayOf("app","auto","mono","peach"),FocusService.XRAY_THEME,"app") { show("xray") }
         }
-        caption(content,"The v0.6.4 discovery and click engine are unchanged.",10)
+        caption(content,"App colours follow the foreground profile. Menu continuation labels only recognized new choices for up to ten seconds.",10)
     }
     private fun openAccessibility() {
         if(serviceEnabled()) startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         else AlertDialog.Builder(this).setTitle("Allow TypeFocus to find text fields")
-            .setMessage("TypeFocus uses Android Accessibility to detect your chosen physical shortcut and inspect the current screen only when requested. It uses interface information to focus or open text inputs. Optional Smart Send handles Enter and your explicit send shortcut in recognized editors. Personal profiles use explicit Alt + letter shortcuts for selected interface actions. It does not record ordinary typing or send screen content off-device. Enable TypeFocus in Android settings to continue.")
+            .setMessage("TypeFocus uses Android Accessibility to detect your chosen physical shortcut and inspect the current screen only when requested. It uses interface information to focus or open text inputs. Optional Smart Send handles Enter and your explicit send shortcut in recognized editors. Personal profiles use explicit Fn + letter shortcuts for selected interface actions. It does not record ordinary typing or send screen content off-device. Enable TypeFocus in Android settings to continue.")
             .setNegativeButton("Not now",null).setPositiveButton("Open settings") { _,_->
                 prefs.edit().putBoolean(FocusService.CONSUME,true).putBoolean(FocusService.OPENERS,true).apply(); startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             }.show()
@@ -454,8 +454,8 @@ class MainActivity : Activity() {
         divider(toggles)
         toggle(toggles,"Smart Send","Enter requests a newline in eligible multiline editors; ${ShortcutConfig.getSend(prefs).label} requests Send. Unsupported or ambiguous targets are skipped.",prefs.getBoolean(FocusService.SMART_SEND,false)) { prefs.edit().putBoolean(FocusService.SMART_SEND,it).apply() }
         toggle(toggles,"X-Ray Mode (preview)","Alt + Fn shows relevant controls and skips repetitive content where possible. Press a letter to click, Tab for extended controls, Back or Alt + Fn to exit.",prefs.getBoolean(FocusService.XRAY_ENABLED,false)) { prefs.edit().putBoolean(FocusService.XRAY_ENABLED,it).apply() }
-        navigation(content,"X-Ray label style",when(prefs.getString(FocusService.XRAY_THEME,"auto")){"peach"->"Peach";"mono"->"Monochrome";else->"Auto"}) {
-            choice("X-Ray label style",arrayOf("Auto (system light/dark)","Monochrome","Peach"),arrayOf("auto","mono","peach"),FocusService.XRAY_THEME,"auto") { show("preferences") }
+        navigation(content,"X-Ray label style",when(prefs.getString(FocusService.XRAY_THEME,"app")){"app"->"App colours";"peach"->"Peach";"mono"->"Monochrome";else->"Auto"}) {
+            choice("X-Ray label style",arrayOf("App colours","Auto (system light/dark)","Monochrome","Peach"),arrayOf("app","auto","mono","peach"),FocusService.XRAY_THEME,"app") { show("preferences") }
         }
         section("Appearance & feedback")
         navigation(content,"Theme",when(prefs.getString(ShortcutConfig.THEME,"system")){"light"->"Light";"dark"->"Dark";else->"Follow system"}) {

@@ -22,12 +22,12 @@ internal object PersonalCatalog {
     private fun menu()=a("menu","More options",'M',false,"more options|overflow menu","menu_button|overflow_button|action_bar_overflow")
     private fun home()=a("home","Home",'H',true,"home|home feed","home_tab|feed_tab|nav_home")
     private fun library()=a("library","Library",'L',false,"library|your library","library_tab|nav_library")
-    private fun play()=a("play","Play / pause",'P',true,"play|pause|play music|pause music","play_pause|play_pause_button|player_play_pause|play_button|pause_button")
-    private fun now()=a("now","Now playing",'O',true,"now playing|open player|expand player","now_playing|mini_player|mini_player_container")
+    private fun play()=a("play","Play / pause",'P',true,"play|pause|play music|pause music|play playback|pause playback|play pause|play or pause","play_pause|play_pause_button|player_play_pause|play_button|pause_button|play_pause_btn|btn_play_pause|player_play_button")
+    private fun now()=a("now","Now playing",'O',true,"now playing|open player|expand player|open now playing|expand mini player","now_playing|mini_player|mini_player_container|now_playing_button|mini_player_button|mini_player_root")
     private fun queue()=a("queue","Queue",'Q',false,"queue|play queue|up next","queue_button|queue_tab|up_next")
-    private fun history()=a("history","History",'Y',false,"history|transaction history|payment history","history_tab|nav_history|history_button")
+    private fun history()=a("history","History",'Y',false,"history|transaction history|payment history|transactions|view transaction history","history_tab|nav_history|history_button|transaction_history|transaction_history_tab|transactions_tab")
     private fun saved()=a("saved","Saved items",'V',false,"saved|saved posts|bookmarks","saved_tab|saved_posts|bookmarks_button")
-    private fun inbox()=a("inbox","Inbox / messages",'D',true,"inbox|messages|direct messages|direct","direct_tab|inbox_tab|messages_tab|nav_inbox")
+    private fun inbox()=a("inbox","Inbox / messages",'D',true,"inbox|messages|direct messages|direct","direct_tab|inbox_tab|messages_tab|nav_inbox|inbox_button")
     private fun info()=a("info","Conversation information",'I',false,"conversation info|chat info|contact info|group info","conversation_info|chat_info|contact_info|group_info")
     val profiles=listOf(
         Profile("whatsapp","WhatsApp","com.whatsapp","#F5EFE3","#183E32","#147D56","#E4ECDF",listOf(
@@ -39,7 +39,7 @@ internal object PersonalCatalog {
             saved(),a("reels","Reels",'R',false,"reels","clips_tab|reels_tab"),
             a("profile","Profile",'I',false,"profile|your profile","profile_tab"),menu())),
         Profile("reddit","Reddit","com.reddit.frontpage","#FFF5EE","#572D20","#D93B0A","#FFE3D3",listOf(
-            search(),home(),inbox(),saved(),a("new","Create post",'N',false,"create post|new post","create_post|create_post_button"),menu())),
+            search(),home(),inbox().copy(labels=inbox().labels+setOf("notifications","open inbox","open notifications"),ids=inbox().ids+setOf("notifications tab","notification tab","navigation inbox")),saved(),a("new","Create post",'N',false,"create post|new post","create_post|create_post_button"),menu())),
         Profile("chrome","Chrome","com.android.chrome","#F3F7FF","#243D64","#2563C6","#E1EBFC",listOf(
             a("search","Address bar",'S',true,"search or type url|search or type web address|address bar","url_bar|search_box_text|omnibox"),
             a("new","New tab",'N',true,"new tab","new_tab_button|new_tab_menu_id"),

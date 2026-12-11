@@ -17,7 +17,7 @@ internal object PersonalSettings {
     fun enabled(prefs:SharedPreferences,p:PersonalCatalog.Profile,a:PersonalCatalog.Action)=prefs.getBoolean(path(p,a,"on"),a.recommended)
     fun key(prefs:SharedPreferences,p:PersonalCatalog.Profile,a:PersonalCatalog.Action)=prefs.getString(path(p,a,"key"),a.key.toString())?.singleOrNull()?.takeIf { it in 'A'..'Z' } ?: a.key
     fun reserved(prefs:SharedPreferences):Set<Char> = listOf(ShortcutConfig.get(prefs),ShortcutConfig.getSend(prefs))
-        .filter { it.mods==KeyEvent.META_ALT_ON && it.key in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z }
+        .filter { it.mods==KeyEvent.META_CTRL_ON && it.key in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z }
         .map { ('A'.code+it.key-KeyEvent.KEYCODE_A).toChar() }.toSet()
     fun conflict(prefs:SharedPreferences,p:PersonalCatalog.Profile,a:PersonalCatalog.Action,k:Char)=PersonalCatalog.conflict(k,
         p.actions.filter { it.id!=a.id && enabled(prefs,p,it) }.map { key(prefs,p,it) },reserved(prefs))
@@ -33,7 +33,7 @@ internal object PersonalSettings {
     }
     fun count(prefs:SharedPreferences,p:PersonalCatalog.Profile)=p.actions.count { enabled(prefs,p,it) }
     fun action(prefs:SharedPreferences,p:PersonalCatalog.Profile,event:KeyEvent):PersonalCatalog.Action? {
-        if(event.keyCode !in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z || !event.hasModifiers(KeyEvent.META_ALT_ON)) return null
+        if(event.keyCode !in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z || !event.hasModifiers(KeyEvent.META_CTRL_ON)) return null
         val k=('A'.code+event.keyCode-KeyEvent.KEYCODE_A).toChar()
         if(k in reserved(prefs)) return null
         return p.actions.singleOrNull { enabled(prefs,p,it) && key(prefs,p,it)==k }

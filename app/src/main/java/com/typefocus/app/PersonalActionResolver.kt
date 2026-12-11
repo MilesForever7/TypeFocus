@@ -25,7 +25,8 @@ internal class PersonalActionResolver(private val service:AccessibilityService) 
     private fun id(n:Node)=n.viewIdResourceName.orEmpty()
     private fun desc(n:Node)=if(edit(n)) "" else n.contentDescription?.toString().orEmpty()
     private fun clazz(n:Node)=n.className?.toString().orEmpty()
-    private fun label(n:Node)=if(!edit(n) && (clazz(n).endsWith("Button") || clazz(n).endsWith("Tab"))) n.text?.toString().orEmpty() else ""
+    private fun label(n:Node)=if(!edit(n) && (clazz(n).endsWith("Button") || clazz(n).endsWith("Tab") ||
+        clazz(n).endsWith("TextView") && (n.isClickable || n.parent?.let { p -> try { safeClick(p) && bounds(p).width()<=160f*density && bounds(p).height()<=120f*density } finally { p.recycle() } }==true))) n.text?.toString().orEmpty() else ""
     private val sensitiveWords=Regex("\\b(password|passcode|otp|pin|verification|credit card|payment)\\b")
     private fun sensitive(n:Node)=n.isPassword || (edit(n) && sensitiveWords
         .containsMatchIn(PersonalCatalog.norm(n.hintText?.toString().orEmpty()+" "+id(n).substringAfterLast('/'))))
@@ -53,7 +54,7 @@ internal class PersonalActionResolver(private val service:AccessibilityService) 
         }
         cursor?.recycle();return false
     }
-    fun run(pkg:String,profile:PersonalCatalog.Profile,action:PersonalCatalog.Action):String {
+    fun run(pkg:String,profile:PersonalCatalog.Profile,action:PersonalCatalog.Action,onMenu:(Set<String>)->Unit):String {
         val r=root(pkg) ?: return "No active app"
         val queue=ArrayDeque<Entry>()
         val targets=ArrayList<Target>()
@@ -61,6 +62,8 @@ internal class PersonalActionResolver(private val service:AccessibilityService) 
         val hasActionChild=hashSetOf<Int>()
         var visited=0
         val editors=ArrayList<Rect>()
+        val before=hashSetOf<String>()
+        val diagnostic=ArrayList<String>()
         val deadline=SystemClock.uptimeMillis()+300L
         try {
             queue.add(Entry(Node.obtain(r),0,null))
@@ -84,6 +87,14 @@ internal class PersonalActionResolver(private val service:AccessibilityService) 
                         targets.add(Target(Node.obtain(n),b,depth,nodeId,description,kind))
                     }
                     val text=label(n)
+                    if(visible && PersonalFlowPolicy.supports(action.id) && !edit(n)) {
+                        PersonalFlowPolicy.role(action.id,nodeId,description,n.text?.toString().orEmpty())?.let { before.add(it) }
+                    }
+                    if(visible && diagnostic.size<36 && (clickable || nodeId.isNotBlank()) && !edit(n)) {
+                        diagnostic.add("class="+SmartSendObserver.safeClass(n)+" id="+SmartSendObserver.safeId(n)+
+                            " click="+clickable+" desc="+description.isNotBlank()+" label="+text.isNotBlank()+
+                            " matched="+PersonalCatalog.matches(action,nodeId,description,text)+" bounds="+b.flattenToString())
+                    }
                     if(visible && n.isEnabled && PersonalCatalog.matches(action,nodeId,description,text)) {
                         if(clickable && targetIndex!=null)matches.add(Match(targetIndex,Node.obtain(n),b,nodeId,description,text))
                         else if(profile.id!="phonepe" && targetIndex!=null) {
@@ -108,7 +119,13 @@ internal class PersonalActionResolver(private val service:AccessibilityService) 
                 }
                 closeToEditor && (native || m.index !in hasActionChild)
             }
-            val index=PersonalCatalog.unique(usable.map { it.index }) ?: return if(usable.isEmpty()) "Not available here" else "Ambiguous control"
+            val index=PersonalCatalog.unique(usable.map { it.index }) ?: run {
+                Log.i("TypeFocusPersonal","DISCOVERY "+profile.id+" "+action.id+" visited="+visited+
+                    " native="+targets.size+" matches="+matches.size+" eligible="+usable.size)
+                if(service.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE!=0)
+                    diagnostic.forEach { Log.i("TypeFocusPersonal","NODE "+it) }
+                return if(usable.isEmpty()) "Not available here" else "Ambiguous control"
+            }
             val t=targets[index]
             val chosen=usable.firstOrNull { it.index==index && it.evidence==t.node } ?: usable.first { it.index==index }
             val current=root(pkg) ?: return "App changed"
@@ -122,6 +139,7 @@ internal class PersonalActionResolver(private val service:AccessibilityService) 
                     label(evidence)!=chosen.text || !PersonalCatalog.matches(action,chosen.id,chosen.desc,chosen.text) ||
                     !stillUnder(evidence,n) || locked())return "Control changed"
                 val accepted=n.performAction(Node.ACTION_CLICK)
+                if(accepted && PersonalFlowPolicy.supports(action.id) && profile.id!="phonepe")onMenu(before.toSet())
                 return if(accepted)"Action requested" else "App rejected action"
             } finally { current.recycle() }
         } catch(e:RuntimeException) {

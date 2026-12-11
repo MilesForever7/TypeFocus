@@ -1,0 +1,9 @@
+# v0.7.1 Contextual Flow — test on Titan
+Normal package com.typefocus.app, update over 0.7.0. Existing profiles and bindings retained; Fn replaces Alt for personal keys. Existing universal chords retained.
+1. Build: .\gradlew.bat :app:testDebugUnitTest :app:assembleDebug. Install: adb install -r .\app\build\outputs\apk\debug\app-debug.apk
+2. In an editor confirm Alt+A types *, Alt+S types 4, Alt+P types @. Fn+A selects all, Fn+C/X/Z/V retain native behaviour. Confirm plain Enter, Focus and Send unchanged. Outside an editor try Fn+S (Instagram), Fn+A (WhatsApp), Fn+P (LastWave). Built-in device name TitanKey and exact Ctrl modifier are required; no physical Fn UP tracking.
+3. X-Ray Alt+Fn: compare app colours in WhatsApp, OpenBubbles, LastWave. App colours default; optional old themes available. Profile linking matters.
+4. With a WhatsApp composer visible but unfocused, Fn+A should request Attachments. If input is focused, Fn+A stays native; choose another Fn key or manual X-Ray. Only newly exposed recognized menu controls may get alphabetical labels. Choose one, or wait 10 sec, or dismiss; overlay must stop. No photo/file picker auto-labeling. If no coherent group is proven, no continuation. Test ordinary typing after dismissal. Try optional overflow if enabled. 
+5. Retry Reddit Inbox, LastWave Play/Pause and Now Playing, PhonePe History/Search (navigation only). Exact aliases and compact TextView matching expanded; not guaranteed working until logs/device confirm. Do not authorize payments.
+6. Optional adb logcat -v time -T 1 TypeFocusPersonal:I TypeFocusXRay:I TypeFocus:I '*:S'. Discovery diagnostics list class/id/flags/bounds only, no raw content. Native accepted click isn't verified UI transition. 
+7. If any unintended action or keyboard regression, switch off personal shortcuts and/or X-Ray. Main and v0.7.0 branch unchanged. 
