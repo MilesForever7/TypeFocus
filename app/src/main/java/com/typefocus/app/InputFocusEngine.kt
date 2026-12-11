@@ -25,7 +25,8 @@ internal class InputFocusEngine(
         val items = entries.map { it.item }
         fun close() { owned.forEach { it.recycle() } }
     }
-    private data class Attempt(val token: Long, val deadline: Long, val allowOpeners: Boolean,
+    private data class Attempt(val token: Long, val deadline: Long, val allowOpeners: Boolean, val toggleFocus: Boolean,
+        var releasing: Boolean = false,
         var origin: Key? = null, var current: Key? = null, var clicks: Int = 0,
         var lastIntent: SC.Intent = SC.Intent.OTHER, var waiting: Boolean = false,
         var before: String = "", var polls: Int = 0, var lastMethod: String = "native",
@@ -46,14 +47,14 @@ internal class InputFocusEngine(
         retained?.recycle(); retained = null
         retainedAlt?.recycle(); retainedAlt = null
     }
-    fun start(allowOpeners: Boolean) {
+    fun start(allowOpeners: Boolean, toggleFocus: Boolean) {
         cancel()
-        val a = Attempt(generation, SystemClock.uptimeMillis()+2000L, allowOpeners)
+        val a = Attempt(generation, SystemClock.uptimeMillis()+2000L, allowOpeners, toggleFocus)
         guard(a) { scan(a) }
     }
     private fun guard(a: Attempt, block: () -> Unit) {
         if (a.token != generation) return
-        if (SystemClock.uptimeMillis() >= a.deadline) return finish(a,"TIMEOUT | clicks=${a.clicks}")
+        if (SystemClock.uptimeMillis() >= a.deadline) return finish(a,if(a.releasing) "RELEASE NOT VERIFIED (timeout)" else "TIMEOUT | clicks=${a.clicks}")
         try { block() } catch (e: RuntimeException) { finish(a,"ERROR: ${e.javaClass.simpleName}") }
     }
     private fun later(a: Attempt, delay: Long, block: () -> Unit) {
@@ -173,19 +174,21 @@ internal class InputFocusEngine(
             }
             a.current=k
         }
-        // Never move away from a password input or a genuinely focused editor.
+        // Toggle only on a new shortcut, never while verifying our own focus acquisition.
         val f=focused(root)
         if(f!=null) {
-            val password=f.isPassword
-            val isReal=key(f)==k && visible(f) && real(f) && f.isFocused
-            val matches= !a.waiting || a.lastIntent==SC.Intent.OTHER || SC.intent(item(f,0,-1))==a.lastIntent ||
-                SC.intent(item(f,0,-1))==SC.Intent.OTHER
-            f.recycle()
-            if(password || isReal) {
-                root.recycle()
-                return finish(a,when { password -> "SKIPPED: password field focused"; !matches -> "ANOTHER FIELD FOCUSED | ${k.pkg}";
-                    a.waiting -> "FOCUSED (${a.lastMethod}) | ${k.pkg} | clicks=${a.clicks}"; else -> "ALREADY FOCUSED | ${k.pkg}" })
-            }
+            try {
+                val password=f.isPassword
+                val isReal=key(f)==k && visible(f) && real(f) && f.isFocused
+                val matches= !a.waiting || a.lastIntent==SC.Intent.OTHER || SC.intent(item(f,0,-1))==a.lastIntent ||
+                    SC.intent(item(f,0,-1))==SC.Intent.OTHER
+                if(password || isReal) {
+                    root.recycle()
+                    if(!password && shouldRelease(a)) return releaseInput(a,f,k,k.pkg)
+                    return finish(a,when { password -> "SKIPPED: password field focused"; !matches -> "ANOTHER FIELD FOCUSED | ${k.pkg}";
+                        a.waiting -> "FOCUSED (${a.lastMethod}) | ${k.pkg} | clicks=${a.clicks}"; else -> "ALREADY FOCUSED | ${k.pkg}" })
+                }
+            } finally { f.recycle() }
         }
         val t=readTree(root,a)
         try {
@@ -203,6 +206,11 @@ internal class InputFocusEngine(
             // Some embedded trees do not implement findFocus correctly; check the actual tree too.
             val already=result.fields.firstOrNull { it.native && t.items[it.index].focused }
             if(already!=null) {
+                if(shouldRelease(a)) {
+                    if(t.limited || t.items.count { it.focused && (it.real || it.editorClass) }!=1)
+                        return finish(a,"RELEASE NOT VERIFIED (ambiguous or incomplete hierarchy) | $detail")
+                    return releaseInput(a,t.entries[already.index].node,t.key,detail)
+                }
                 if(a.waiting && a.lastIntent!=SC.Intent.OTHER && already.intent!=SC.Intent.OTHER && already.intent!=a.lastIntent)
                     return finish(a,"ANOTHER FIELD FOCUSED | $detail")
                 return finish(a,if(a.waiting) "FOCUSED (${a.lastMethod}) | $detail" else "ALREADY FOCUSED | $detail")
@@ -237,6 +245,62 @@ internal class InputFocusEngine(
             activate(a,t,c,detail)
         } finally {t.close()}
     }
+    private fun shouldRelease(a: Attempt) = FocusTogglePolicy.shouldRelease(
+        a.toggleFocus,a.waiting,a.clicks,a.focusTried.size)
+
+    /** One native input-focus clear. Never press Back, click another control, or modify text. */
+    private fun releaseInput(a: Attempt,n: Node,k: Key,detail: String) {
+        a.releasing=true
+        if(!current(k) || !n.refresh() || key(n)!=k || !visible(n) || !real(n) || !n.isFocused)
+            return finish(a,"RELEASE NOT VERIFIED (target changed) | $detail")
+        if(!action(n,Node.ACTION_CLEAR_FOCUS))
+            return finish(a,"RELEASE UNSUPPORTED (no clear-focus action) | $detail")
+        if(SystemClock.uptimeMillis()>=a.deadline)
+            return finish(a,"RELEASE NOT VERIFIED (timeout) | $detail")
+        release()
+        retained=Node.obtain(n)
+        if(!n.performAction(Node.ACTION_CLEAR_FOCUS))
+            return finish(a,"RELEASE NOT VERIFIED (action rejected) | $detail")
+        // A successful performAction return is not proof of focus release.
+        later(a,100){ verifyRelease(a,k,4,false,detail) }
+    }
+
+    private fun releaseObservation(a: Attempt,k: Key): FocusTogglePolicy.Observation {
+        val r=root() ?: return FocusTogglePolicy.Observation.UNKNOWN
+        if(key(r)!=k) { r.recycle(); return FocusTogglePolicy.Observation.WINDOW_CHANGED }
+        val f=focused(r)
+        val editor=try {
+            f!=null && (f.isPassword || real(f) || f.className?.toString()?.endsWith("EditText")==true ||
+                f.className?.toString()?.endsWith("AutoCompleteTextView")==true)
+        } finally { f?.recycle() }
+        if(editor) { r.recycle(); return FocusTogglePolicy.Observation.EDITOR_FOCUSED }
+        val target=retained
+        val targetKnown=target!=null && target.refresh() && key(target)==k
+        if(targetKnown && target!!.isFocused) { r.recycle(); return FocusTogglePolicy.Observation.EDITOR_FOCUSED }
+        // Some embedded editors do not implement findFocus reliably. Verify the hierarchy as well.
+        val t=readTree(r,a)
+        try {
+            if(t.items.any { it.focused && (it.real || it.editorClass || it.password) })
+                return FocusTogglePolicy.Observation.EDITOR_FOCUSED
+            if(t.limited) { a.largeRetry=true; return FocusTogglePolicy.Observation.UNKNOWN }
+            if(t.items.size<=12 && !targetKnown && !t.items.any { it.focused })
+                return FocusTogglePolicy.Observation.UNKNOWN
+            return FocusTogglePolicy.Observation.CLEAR
+        } finally { t.close() }
+    }
+
+    private fun verifyRelease(a: Attempt,k: Key,remaining: Int,previousClear: Boolean,detail: String) {
+        val observation=releaseObservation(a,k)
+        when(FocusTogglePolicy.verify(observation,previousClear,remaining)) {
+            FocusTogglePolicy.Decision.VERIFIED -> finish(a,"RELEASED (native) | $detail")
+            FocusTogglePolicy.Decision.CANCELLED -> finish(a,"CANCELLED: window changed during release | $detail")
+            FocusTogglePolicy.Decision.UNVERIFIED -> finish(a,"RELEASE NOT VERIFIED (${observation.name.lowercase()}) | $detail")
+            FocusTogglePolicy.Decision.RETRY -> later(a,120) {
+                verifyRelease(a,k,remaining-1,observation==FocusTogglePolicy.Observation.CLEAR,detail)
+            }
+        }
+    }
+
     private fun native(a: Attempt,t: Tree,c: SC.Candidate,detail: String) {
         val e=t.entries[c.index]; val sig=signature(e.item)
         if(!a.focusTried.add("${t.key}|$sig")) return finish(a,"FOCUS NOT VERIFIED | $detail")

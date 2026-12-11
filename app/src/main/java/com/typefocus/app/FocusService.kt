@@ -31,7 +31,7 @@ class FocusService : AccessibilityService() {
     } }
     private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _,key ->
         if(key == ShortcutConfig.KEY || key == ShortcutConfig.MODS) cachedChord=ShortcutConfig.get(prefs)
-        if(key == CONSUME || key == ShortcutConfig.EXCLUDED || key == ShortcutConfig.KEY || key == ShortcutConfig.MODS) onInterrupt()
+        if(key == CONSUME || key == TOGGLE_FOCUS || key == ShortcutConfig.EXCLUDED || key == ShortcutConfig.KEY || key == ShortcutConfig.MODS) onInterrupt()
     }
     override fun onServiceConnected() {
         super.onServiceConnected(); ShortcutConfig.migrate(prefs); consumed.clear(); onInterrupt()
@@ -40,7 +40,7 @@ class FocusService : AccessibilityService() {
         cachedChord=ShortcutConfig.get(prefs)
         connected = true
         prefs.edit().putLong(CONNECTION_CHANGED,SystemClock.elapsedRealtime()).apply()
-        Log.i(TAG,"Service connected; v0.4.1; configurable key filtering requested")
+        Log.i(TAG,"Service connected; v0.5.0; configurable key filtering requested")
     }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) { /* on-demand only */ }
     override fun onInterrupt() { pendingFocus?.let { main.removeCallbacks(it) }; pendingFocus=null; pendingHaptic?.let { main.removeCallbacks(it) }; pendingHaptic=null; engine.cancel() }
@@ -109,7 +109,7 @@ class FocusService : AccessibilityService() {
                     val current=activePackage()
                     if(prefs.getBoolean(CONSUME,false) && allowed(current) && (pkg==null || current==pkg) && !ShortcutRecorder.visible && ShortcutConfig.get(prefs)==chord) {
                         started=pressedAt; origin=current.orEmpty()
-                        engine.start(prefs.getBoolean(OPENERS,false))
+                        engine.start(prefs.getBoolean(OPENERS,false),prefs.getBoolean(TOGGLE_FOCUS,true))
                     } else prefs.edit().putString(FOCUS_RESULT,"Cancelled: shortcut or foreground changed").apply()
                 }
                 pendingFocus=task; main.postDelayed(task,60L)
@@ -125,6 +125,7 @@ class FocusService : AccessibilityService() {
         const val CONSUME="consume_shortcut"
         const val ALT_ENTER="enable_alt_enter"
         const val OPENERS="experimental_openers"
+        const val TOGGLE_FOCUS="toggle_input_focus_v05"
         const val FOCUS_RESULT="focus_result"
         const val LAST_RESULT="last_result"
         const val HITS="shortcut_hits"
