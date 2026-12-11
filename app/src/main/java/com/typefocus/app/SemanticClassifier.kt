@@ -34,7 +34,16 @@ internal object SemanticClassifier {
     private val compose = Regex("^(?:join the conversation|(?:add|write|type|enter|leave|start) (?:a |your )?(?:comment|reply|message|response|conversation|prompt)|(?:ask|message) (?:anything|chatgpt|a question)|what s on your mind)$")
     private fun norm(s: String) = s.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9&]+"), " ").trim().replace(Regex(" +"), " ")
     private fun idWords(s: String) = norm(s.substringAfterLast('/').replace(Regex("([a-z0-9])([A-Z])"), "$1 $2"))
-    private fun explicitlyBlocked(n: Item): Boolean = listOf(n.hint,n.desc,n.label,idWords(n.id)).any { deny.containsMatchIn(norm(it)) }
+    private fun storyReply(n:Item):Boolean {
+        val words=listOf(n.hint,n.desc,n.label).map { norm(it) }
+        val id=idWords(n.id)
+        return words.any { it in setOf("send message","send a message","reply to story","reply to this story") } &&
+            (n.editorClass || id.contains("reply") || id.contains("message input") || id.contains("composer"))
+    }
+    private fun explicitlyBlocked(n: Item): Boolean = listOf(n.hint,n.desc,n.label,idWords(n.id)).any {
+        val value=norm(it)
+        deny.containsMatchIn(value) && !(storyReply(n) && value in setOf("send message","send a message"))
+    }
     private fun meaning(raw: String, hint: Boolean = false): Intent? {
         if (raw.length > 80) return null
         val s = norm(raw)
@@ -44,7 +53,7 @@ internal object SemanticClassifier {
         if (search.matches(s) || (s.startsWith("double tap to ") && search.matches(s.removePrefix("double tap to "))) || s in setOf("search or type url","search google or type url","search or enter address")) return Intent.SEARCH
         return null
     }
-    private fun labelIntent(n: Item): Intent? = meaning(n.hint,true) ?: meaning(n.desc) ?: meaning(n.label)
+    private fun labelIntent(n: Item): Intent? = if(storyReply(n)) Intent.COMPOSER else meaning(n.hint,true) ?: meaning(n.desc) ?: meaning(n.label)
     private fun metadataIntent(n: Item): Intent? {
         val id = idWords(n.id)
         if (deny.containsMatchIn(id)) return null

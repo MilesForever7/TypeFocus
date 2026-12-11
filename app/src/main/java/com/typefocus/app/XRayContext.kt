@@ -79,6 +79,8 @@ internal object XRayContext {
             val messageScope=path.any { it.has("message","messages") && it.isContentScope() && !it.conversation() }
             if(messageItem && (messageScope || path.any { it.has("bubble") && it.row() }))
                 hide(item,"message content")
+            if(path.last().has("bubble") && !item.functional)hide(item,"message bubble")
+            if(path.last().has("quoted") && path.last().has("message") && !item.functional)hide(item,"quoted message")
         }
         for((_,branches) in groups(items)) {
             if(branches.size<2) continue

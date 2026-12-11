@@ -13,6 +13,15 @@ class PersonalFlowPolicyTest {
         assertFalse(PersonalFlowPolicy.allowFn(true,false,'S',true,false))
         assertTrue(PersonalFlowPolicy.allowFn(true,true,'S',true,true))
     }
+    @Test fun cameraRoleDoesNotExcludeDifferentNativeControl() {
+        val composer=PersonalFlowPolicy.controlKey(7,"camera_btn","android.widget.ImageButton",10,90,30,110)
+        val menu=PersonalFlowPolicy.controlKey(7,"camera_option","android.widget.Button",40,40,80,80)
+        assertFalse(PersonalFlowPolicy.isNew(composer,setOf(composer)))
+        assertTrue(PersonalFlowPolicy.isNew(menu,setOf(composer)))
+        assertEquals("camera",PersonalFlowPolicy.role("attach","","Camera",""))
+        assertEquals("camera",PersonalFlowPolicy.role("attach","camera_option","",""))
+        assertEquals(1800L,PersonalFlowPolicy.DISCOVERY_MS)
+    }
     @Test fun onlyNewUniqueKnownChoices() {
         assertEquals("gallery",PersonalFlowPolicy.role("attach","","Gallery",""))
         assertEquals("camera",PersonalFlowPolicy.role("attach","","Photo",""))

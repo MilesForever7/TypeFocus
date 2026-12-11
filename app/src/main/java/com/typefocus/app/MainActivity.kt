@@ -259,7 +259,7 @@ class MainActivity : Activity() {
         navigation(content,"Excluded apps") { show("excluded") }
         navigation(content,"Focus activity") { show("activity") }
         navigation(content,"Privacy & diagnostics") { show("diagnostics") }
-        caption(content,"Less tapping. More typing.  |  v0.7.2 Communication First",18).gravity=Gravity.CENTER
+        caption(content,"Less tapping. More typing.  |  v0.7.3 Reliability & Performance",18).gravity=Gravity.CENTER
     }
     private data class LaunchApp(val name:String,val pkg:String)
     private fun launchApps():List<LaunchApp> {
@@ -364,12 +364,17 @@ class MainActivity : Activity() {
         val k=PersonalSettings.key(prefs,app,a)
         val conflict=PersonalSettings.conflict(prefs,app,a,k)
         val last=prefs.getString("personal_last_"+app.id+"_"+a.id,null)
+        val verifiedKey="personal_verified_"+app.id+"_"+a.id
+        val verified=prefs.getBoolean(verifiedKey,false)
         val panel=card(content,p.surface,12,8)
-        toggle(panel,a.title,"Fn + "+k+" · "+(if(conflict && on) "Key conflict — inactive" else if(last!=null) last else "Not tested on this phone"),on) { enabled->
+        toggle(panel,a.title,"Fn + "+k+" · "+(if(conflict && on) "Key conflict — inactive" else if(verified) "User verified" else if(last=="Action requested") "Requested · not verified" else if(last!=null) "Experimental · "+last else "Experimental · not tested"),on) { enabled->
             if(PersonalSettings.set(prefs,app,a,enabled,k))show("profile:"+app.id)
             else chooseKey(app,a,true)
         }
         navigation(panel,if(on) "Change shortcut" else "Choose key and add", "Fn + "+k) { chooseKey(app,a,true) }
+        if(on)button(panel,if(verified) "Mark unverified" else "Mark working on my phone",false,4) {
+            prefs.edit().putBoolean(verifiedKey,!verified).apply();show("profile:"+app.id)
+        }
     }
     private fun chooseKey(app:PersonalCatalog.Profile,a:PersonalCatalog.Action,on:Boolean) {
         val available=('A'..'Z').filter { !PersonalSettings.conflict(prefs,app,a,it) }
@@ -405,7 +410,7 @@ class MainActivity : Activity() {
         navigation(content,"Label style",prefs.getString(FocusService.XRAY_THEME,"app")?.replaceFirstChar { it.uppercase() }) {
             choice("X-Ray label style",arrayOf("App colours","Auto (system light/dark)","Monochrome","Peach"),arrayOf("app","auto","mono","peach"),FocusService.XRAY_THEME,"app") { show("xray") }
         }
-        caption(content,"App colours follow the foreground profile. Continuation labels only recognized menu options or conversation rows for up to ten seconds.",10)
+        caption(content,"App colours follow the foreground profile. Press Space in manual X-Ray to view the current app shortcut reference. Continuation gives ten seconds after labels appear.",10)
     }
     private fun openAccessibility() {
         if(serviceEnabled()) startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))

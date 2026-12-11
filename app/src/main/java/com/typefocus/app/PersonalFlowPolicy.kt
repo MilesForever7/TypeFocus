@@ -3,11 +3,17 @@ package com.typefocus.app
 /** Only known secondary choices; no inferred arbitrary new clickable content. */
 internal object PersonalFlowPolicy {
     const val WINDOW_MS=10_000L
+    const val DISCOVERY_MS=1800L
+    // Pre-action identities exclude existing controls, not an entire semantic role.
+    fun controlKey(window:Int,id:String,clazz:String,l:Int,t:Int,r:Int,b:Int)=
+        window.toString()+":"+id+":"+clazz+":"+l+","+t+","+r+","+b
+    fun isNew(key:String,before:Set<String>)=key !in before
+    fun isSearchAction(action:String)=action=="search" || action=="new"
     private val attachments=mapOf(
-        "document" to setOf("document","documents","file","files","attach document"),
-        "camera" to setOf("camera","photo","take photo","take a photo"),
-        "video" to setOf("video","record video","take video","record a video"),
-        "gallery" to setOf("gallery","photos","photo library","choose photo","choose photos"),
+        "document" to setOf("document","documents","file","files","attach document","document option","file option"),
+        "camera" to setOf("camera","photo","take photo","take a photo","camera option","camera tile","pick camera","attach camera","camera button","camera btn","attachment camera","camera layout"),
+        "video" to setOf("video","record video","take video","record a video","video option"),
+        "gallery" to setOf("gallery","photos","photo library","choose photo","choose photos","gallery option","attach gallery"),
         "audio" to setOf("audio","audio file"),
         "location" to setOf("location"),
         "contact" to setOf("contact","contacts"),
@@ -26,7 +32,7 @@ internal object PersonalFlowPolicy {
     fun supports(action:String)=action=="attach" || action=="menu" || action=="inbox"
     fun conversationScope(id:String,collection:Boolean):Boolean {
         val words=PersonalCatalog.norm(id).split(' ').toSet()
-        return words.any { it in setOf("inbox","conversation","conversations","thread","threads","chats","direct") } &&
+        return words.any { it in setOf("inbox","conversation","conversations","thread","threads","chats","direct","chat") } &&
             (collection || words.any { it in setOf("list","recycler","container","rows","inbox","threads","chats") })
     }
     fun conversationRow(id:String):Boolean {

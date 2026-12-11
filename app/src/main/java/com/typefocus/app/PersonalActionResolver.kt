@@ -55,6 +55,7 @@ internal class PersonalActionResolver(private val service:AccessibilityService) 
         cursor?.recycle();return false
     }
     fun run(pkg:String,profile:PersonalCatalog.Profile,action:PersonalCatalog.Action,onMenu:(Set<String>)->Unit):String {
+        val started=SystemClock.uptimeMillis()
         val r=root(pkg) ?: return "No active app"
         val queue=ArrayDeque<Entry>()
         val targets=ArrayList<Target>()
@@ -64,6 +65,7 @@ internal class PersonalActionResolver(private val service:AccessibilityService) 
         val editors=ArrayList<Rect>()
         val before=hashSetOf<String>()
         val diagnostic=ArrayList<String>()
+        val debug=service.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE!=0
         val deadline=SystemClock.uptimeMillis()+300L
         try {
             queue.add(Entry(Node.obtain(r),0,null))
@@ -86,11 +88,14 @@ internal class PersonalActionResolver(private val service:AccessibilityService) 
                         targetIndex=targets.size
                         targets.add(Target(Node.obtain(n),b,depth,nodeId,description,kind))
                     }
-                    val text=label(n)
-                    if(visible && PersonalFlowPolicy.supports(action.id) && !edit(n)) {
-                        PersonalFlowPolicy.role(action.id,nodeId,description,n.text?.toString().orEmpty())?.let { before.add(it) }
+                    // Read only bounded, non-editor control labels; generic Compose nodes can
+                    // expose semantics as text rather than native Button/TextView classes.
+                    val text=if(!edit(n) && n.childCount==0)
+                        n.text?.toString()?.takeIf { it.length<=80 }.orEmpty() else label(n)
+                    if(clickable && PersonalFlowPolicy.supports(action.id)) {
+                        before.add(PersonalFlowPolicy.controlKey(r.windowId,nodeId,kind,b.left,b.top,b.right,b.bottom))
                     }
-                    if(visible && diagnostic.size<36 && (clickable || nodeId.isNotBlank()) && !edit(n)) {
+                    if(debug && visible && diagnostic.size<24 && (clickable || nodeId.isNotBlank()) && !edit(n)) {
                         diagnostic.add("class="+SmartSendObserver.safeClass(n)+" id="+SmartSendObserver.safeId(n)+
                             " click="+clickable+" desc="+description.isNotBlank()+" label="+text.isNotBlank()+
                             " matched="+PersonalCatalog.matches(action,nodeId,description,text)+" bounds="+b.flattenToString())
@@ -99,7 +104,9 @@ internal class PersonalActionResolver(private val service:AccessibilityService) 
                         if(clickable && targetIndex!=null)matches.add(Match(targetIndex,Node.obtain(n),b,nodeId,description,text))
                         else if(profile.id!="phonepe" && targetIndex!=null) {
                             val t=targets[targetIndex]
-                            if(depth-t.depth<=3 && compact(t.bounds,b) && !PersonalCatalog.riskyControl(t.id,t.desc))
+                            if(depth-t.depth<=3 && (compact(t.bounds,b) ||
+                                action.id=="search" && t.bounds.contains(b) && t.bounds.height()<=100f*density && t.bounds.width()<=clip.width()) &&
+                                !PersonalCatalog.riskyControl(t.id,t.desc))
                                 matches.add(Match(targetIndex,Node.obtain(n),b,nodeId,description,text))
                         }
                     }
@@ -136,9 +143,11 @@ internal class PersonalActionResolver(private val service:AccessibilityService) 
                     !evidence.isVisibleToUser || !evidence.isEnabled || sensitive(n) || sensitive(evidence) ||
                     bounds(n)!=t.bounds || id(n)!=t.id || desc(n)!=t.desc || clazz(n)!=t.clazz ||
                     bounds(evidence)!=chosen.bounds || id(evidence)!=chosen.id || desc(evidence)!=chosen.desc ||
-                    label(evidence)!=chosen.text || !PersonalCatalog.matches(action,chosen.id,chosen.desc,chosen.text) ||
+                    (if(!edit(evidence) && evidence.childCount==0) evidence.text?.toString()?.takeIf { it.length<=80 }.orEmpty() else label(evidence))!=chosen.text || !PersonalCatalog.matches(action,chosen.id,chosen.desc,chosen.text) ||
                     !stillUnder(evidence,n) || locked())return "Control changed"
-                val accepted=n.performAction(Node.ACTION_CLICK)
+                val accepted=if(action.id=="search" && edit(n) && n.actionList.any { it.id==Node.ACTION_FOCUS })
+                    n.performAction(Node.ACTION_FOCUS) else n.performAction(Node.ACTION_CLICK)
+                Log.i("TypeFocusPerf","personal "+profile.id+" "+action.id+" dispatch_ms="+(SystemClock.uptimeMillis()-started)+" accepted="+accepted)
                 if(accepted && PersonalFlowPolicy.supports(action.id) && profile.id!="phonepe" &&
                     (action.id!="inbox" || profile.id in setOf("whatsapp","openbubbles","instagram")))onMenu(before.toSet())
                 return if(accepted)"Action requested" else "App rejected action"
@@ -147,6 +156,7 @@ internal class PersonalActionResolver(private val service:AccessibilityService) 
             Log.i("TypeFocusPersonal","Resolver error "+e.javaClass.simpleName)
             return "Action unavailable"
         } finally {
+            Log.i("TypeFocusPerf","personal scan nodes="+visited+" total_ms="+(SystemClock.uptimeMillis()-started))
             queue.forEach { it.node.recycle() }
             targets.forEach { it.node.recycle() }
             matches.forEach { it.evidence.recycle() }

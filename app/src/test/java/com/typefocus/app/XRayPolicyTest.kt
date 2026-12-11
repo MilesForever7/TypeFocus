@@ -4,6 +4,9 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class XRayPolicyTest {
+    @Test fun knownKeysPreferProfileWithoutReplacingExistingAssignments() {
+        assertEquals(listOf('D','F','A'),XRayPolicy.keysWithPreferences(listOf('D',null,null),listOf(null,'F',null)))
+    }
     @Test fun hardwareTrigger() {
         assertTrue(XRayPolicy.trigger(251,113,true,false,false))
         assertFalse(XRayPolicy.trigger(251,113,false,false,false))

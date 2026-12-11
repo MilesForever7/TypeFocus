@@ -1,5 +1,14 @@
 ﻿# Changelog
 
+## v0.7.3 (Reliability & Performance)
+- Measure personal dispatch, scan and X-Ray first-render timing; reduce transition waits and redundant palette work. No measured device performance guarantee.
+- Attachment continuation excludes pre-action native control identities rather than whole roles: a new menu Camera can coexist with the prior composer Camera. Group-based menu recognition, bounded retries, and complete placement required before presenting automatic choices. Start ten-second selection window at first render.
+- Conversation continuation uses identified list scope and in-memory descendant identity; cancel rather than change a displayed row's meaning. Manual known controls prefer assigned keys; stop if an unrequested refresh would reuse a letter for a different target. Space in manual X-Ray shows current-app shortcut reference.
+- Search/new-chat continuation requests focus of a unique recognized native search editor, cancels on intervening key input and app changes; no automatic text insertion. Story reply semantic opener refined conservatively.
+- Expand exact aliases and compact native search-bar matching; ChatGPT, Reddit, LastWave, PhonePe actions remain device-unverified. No coordinate fallback for Instagram stories.
+- Preserve reserved native editing keys, app colours, subtle haptics, settings and existing exclusions. Focus vibration on verified focus result; avoid duplicate pulses. Reduce quoted-message/bubble labels; geometry change cancels active automatic selection. User-confirmed reliability flags.
+- Full Gradle and device testing pending. No new permissions.
+
 ## v0.7.2 (Communication First)
 - Permanently reserve native Fn+A/C/X/V/Z, move Attachments to Fn+F and Saved/Bookmarks to Fn+B. Migrate conflicting personal assignments without resetting profiles. Add messaging conversation-list, back, archived and main-chat functions.
 - Subtle is the default haptic setting for unset preferences; preserve explicitly chosen modes. Native X-Ray clicks also use configured feedback.

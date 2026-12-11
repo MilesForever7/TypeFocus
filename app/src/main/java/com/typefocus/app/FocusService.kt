@@ -28,6 +28,8 @@ class FocusService : AccessibilityService() {
     private var origin = ""
     private var cachedChord=ShortcutConfig.default
     private val personal by lazy { PersonalActionResolver(this) }
+    private val inputContinuation by lazy { PersonalInputContinuation(this,main) }
+    private var lastVibration=0L
     private val xray by lazy { XRayController(this,{ active -> updateXRayEvents(active) },{ vibrate() }) }
     private fun updateXRayEvents(active:Boolean) {
         val info=serviceInfo ?: return
@@ -51,6 +53,7 @@ class FocusService : AccessibilityService() {
     @android.annotation.TargetApi(33)
     override fun onCreateInputMethod(): InputMethod = SmartInputMethod(this)
     private val engine by lazy { InputFocusEngine(this,main) { result ->
+        if(result.startsWith("FOCUSED") || result.startsWith("ALREADY FOCUSED"))vibrate()
         Log.i(TAG,"Focus: $result")
         prefs.edit().putString(FOCUS_RESULT,result).apply()
         FocusActivityStore.record(prefs,origin,result,SystemClock.elapsedRealtime()-started)
@@ -72,13 +75,13 @@ class FocusService : AccessibilityService() {
         connected = true
         updateInputMethodFlag()
         prefs.edit().putLong(CONNECTION_CHANGED,SystemClock.elapsedRealtime()).apply()
-        Log.i(TAG,"Service connected; v0.7.2 Communication First; configurable key filtering requested")
+        Log.i(TAG,"Service connected; v0.7.3 Reliability & Performance; configurable key filtering requested")
     }
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig); xray.geometryChanged()
     }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) { if(event!=null) xray.onEvent(event) }
-    override fun onInterrupt() { xray.stop("interrupted"); pendingFocus?.let { main.removeCallbacks(it) }; pendingFocus=null; pendingHaptic?.let { main.removeCallbacks(it) }; pendingHaptic=null; engine.cancel() }
+    override fun onInterrupt() { inputContinuation.cancel(); xray.stop("interrupted"); pendingFocus?.let { main.removeCallbacks(it) }; pendingFocus=null; pendingHaptic?.let { main.removeCallbacks(it) }; pendingHaptic=null; engine.cancel() }
     override fun onDestroy() {
         XRayKeyProbe.disarm("service stopped")
         connected=false; prefs.unregisterOnSharedPreferenceChangeListener(prefListener)
@@ -104,6 +107,9 @@ class FocusService : AccessibilityService() {
     private fun vibrate() {
         val mode = prefs.getString(ShortcutConfig.HAPTIC,"subtle")
         if(mode=="off") return
+        val now=SystemClock.uptimeMillis()
+        if(now-lastVibration<65L)return
+        lastVibration=now
         try {
             val v=getSystemService(Vibrator::class.java) ?: return
             if(v.hasVibrator()) v.vibrate(VibrationEffect.createOneShot(20L,
@@ -125,6 +131,7 @@ class FocusService : AccessibilityService() {
         }
         val chord=cachedChord
         val down=event.action==KeyEvent.ACTION_DOWN && event.repeatCount==0
+        if(down && !KeyEvent.isModifierKey(event.keyCode) && event.scanCode!=251)inputContinuation.cancel()
         if(down && event.device?.let { !it.isExternal && it.name=="TitanKey" }==true &&
             event.keyCode in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z && event.hasModifiers(KeyEvent.META_CTRL_ON) &&
             PersonalFlowPolicy.protectEditing(('A'.code+event.keyCode-KeyEvent.KEYCODE_A).toChar())) {
@@ -166,7 +173,11 @@ class FocusService : AccessibilityService() {
                         }
                         prefs.edit().putString("personal_last_"+profile.id+"_"+action.id,result).apply()
                         Log.i("TypeFocusPersonal",profile.id+" "+action.id+" "+result)
-                        if(result=="Action requested") vibrate()
+                        if(result=="Action requested") {
+                            vibrate()
+                            if(profile.id!="phonepe" && (action.id=="search" ||
+                                action.id=="new" && profile.id in setOf("whatsapp","openbubbles")))inputContinuation.start(pkg,action.id)
+                        }
                         else android.widget.Toast.makeText(this,action.title+": "+result,android.widget.Toast.LENGTH_SHORT).show()
                         return true
                     }
@@ -205,12 +216,6 @@ class FocusService : AccessibilityService() {
             prefs.edit().putString(LAST_RESULT,result).putInt(HITS,prefs.getInt(HITS,0)+1).apply()
             onInterrupt()
             if(intercept) {
-                val feedback=Runnable {
-                    pendingHaptic=null
-                    if(connected && prefs.getBoolean(CONSUME,false) && !ShortcutRecorder.visible && ShortcutConfig.get(prefs)==chord) vibrate()
-                }
-                pendingHaptic=feedback
-                main.postDelayed(feedback,(20L-(SystemClock.elapsedRealtime()-pressedAt)).coerceAtLeast(0L))
                 prefs.edit().putString(FOCUS_RESULT,"Scanning...").apply()
                 val task=Runnable {
                     pendingFocus=null
@@ -220,7 +225,7 @@ class FocusService : AccessibilityService() {
                         engine.start(prefs.getBoolean(OPENERS,false))
                     } else prefs.edit().putString(FOCUS_RESULT,"Cancelled: shortcut or foreground changed").apply()
                 }
-                pendingFocus=task; main.postDelayed(task,60L)
+                pendingFocus=task; main.postDelayed(task,16L)
             } else prefs.edit().putString(FOCUS_RESULT,"Observe only: no focus action").apply()
         }
         return intercept
