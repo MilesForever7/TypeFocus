@@ -64,6 +64,14 @@ class MainActivity : Activity() {
     private var dark=false
     private data class Palette(val bg:Int,val fg:Int,val muted:Int,val surface:Int,val border:Int,val accent:Int,val ink:Int,val cream:Int)
     private lateinit var p:Palette
+    private fun profileForPage(target:String)=PersonalCatalog.profiles.firstOrNull { target=="profile:"+it.id }
+    private fun profilePalette(app:PersonalCatalog.Profile)=Palette(hex(app.bg),hex(app.fg),hex(app.fg),
+        hex(app.surface),hex(app.surface),hex(app.accent),hex(app.fg),hex(app.bg))
+    private fun backPage()=when {
+        page.startsWith("profile:")->"profiles"
+        page=="shortcuts" || page=="profiles" || page=="xray"->"home"
+        else->"home"
+    }
     private val listener=SharedPreferences.OnSharedPreferenceChangeListener { _,_ -> refreshLive() }
     private fun hex(s:String)=Color.parseColor(s)
     private fun dp(n:Int)=(n*resources.displayMetrics.density+0.5f).toInt()
@@ -104,7 +112,7 @@ class MainActivity : Activity() {
         return super.dispatchKeyEvent(event)
     }
     @Deprecated("Legacy back handling for native Views")
-    override fun onBackPressed() { if(page!="home") show("home") else super.onBackPressed() }
+    override fun onBackPressed() { if(page!="home") show(backPage()) else super.onBackPressed() }
     private fun shape(color:Int,radius:Int=18,stroke:Int?=null):GradientDrawable=GradientDrawable().apply { setColor(color); cornerRadius=dp(radius).toFloat(); if(stroke!=null)setStroke(dp(1),stroke) }
     private fun ripple(color:Int,radius:Int=16):RippleDrawable=RippleDrawable(ColorStateList.valueOf(if(dark) 0x33FFFFFF else 0x22191713),shape(color,radius),null)
     private fun column()=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
@@ -148,11 +156,11 @@ class MainActivity : Activity() {
             splitTrack=false
             thumbDrawable=android.graphics.drawable.StateListDrawable().apply {
                 fun thumb(color:Int)=GradientDrawable().apply { setShape(GradientDrawable.OVAL); setColor(color); setSize(dp(20),dp(20)) }
-                addState(states[0],thumb(if(dark)p.ink else p.cream)); addState(states[1],thumb(p.muted))
+                addState(states[0],thumb(if(page.startsWith("profile:")) Color.WHITE else if(dark)p.ink else p.cream)); addState(states[1],thumb(p.muted))
             }
             trackDrawable=android.graphics.drawable.StateListDrawable().apply {
                 fun track(color:Int)=this@MainActivity.shape(color,14).apply { setSize(dp(44),dp(26)) }
-                addState(states[0],track(if(dark)p.accent else p.ink)); addState(states[1],track(p.border))
+                addState(states[0],track(if(page.startsWith("profile:")) p.accent else if(dark)p.accent else p.ink)); addState(states[1],track(p.border))
             }
             thumbTintList=null; trackTintList=null; switchMinWidth=dp(48)
             setOnCheckedChangeListener { _,v -> change(v) }
@@ -162,6 +170,11 @@ class MainActivity : Activity() {
     private fun show(target:String) {
         XRayKeyProbe.disarm("page changed")
         ShortcutRecorder.clear(); page=target
+        p=profileForPage(target)?.let { profilePalette(it) } ?: palette()
+        val profile=profileForPage(target)
+        val lightBars=if(profile!=null) profile.id!="ytmusic" else !dark
+        val appearance=WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+        window.decorView.windowInsetsController?.setSystemBarsAppearance(if(lightBars) appearance else 0,appearance)
         status=null; statusDetail=null; statusAction=null; statusActionKind=""; liveResult=null; statsText=null; successText=null; recordKeys=null; recordHint=null; saveButton=null; recordButton=null
         scroll=ScrollView(this).apply { isFillViewport=true; clipToPadding=true; setBackgroundColor(p.bg) }
         val outer=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; gravity=Gravity.TOP or Gravity.CENTER_HORIZONTAL }
@@ -186,7 +199,9 @@ class MainActivity : Activity() {
         pageScroll.requestApplyInsets()
         pageScroll.post { if(pageScroll===scroll) { window.decorView.rootWindowInsets?.let { applyInsets(it) }; pageScroll.requestApplyInsets() } }
         when(target) {
-            "home"->home(); "recorder"->recorder(); "preferences"->preferences(); "excluded"->excluded(); "activity"->activityPage(); "diagnostics"->diagnostics(); "test"->testPage(); else->home()
+            "home"->home(); "recorder"->recorder(); "preferences"->preferences(); "excluded"->excluded(); "activity"->activityPage(); "diagnostics"->diagnostics(); "test"->testPage()
+            "profiles"->profilesPage(); "shortcuts"->personalShortcuts(); "xray"->xrayPage()
+            else->if(profile!=null) profilePage(profile) else home()
         }
         content.requestFocus(); refreshLive(); updateRecorderVisibility()
     }
@@ -196,7 +211,7 @@ class MainActivity : Activity() {
             val image=ImageView(this).apply { setImageResource(R.drawable.typefocus_mark); contentDescription=null }
             r.addView(image,LinearLayout.LayoutParams(dp(40),dp(40)).apply { marginEnd=dp(10) })
         } else {
-            val back=navIcon(R.drawable.tf_back,p.fg).apply { setPadding(dp(10),dp(10),dp(10),dp(10)); background=ripple(p.surface,12); importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_YES; contentDescription="Back to home"; isFocusable=true; setOnClickListener { show("home") } }
+            val back=navIcon(R.drawable.tf_back,p.fg).apply { setPadding(dp(10),dp(10),dp(10),dp(10)); background=ripple(p.surface,12); importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_YES; contentDescription="Back"; isFocusable=true; setOnClickListener { show(backPage()) } }
             r.addView(back,LinearLayout.LayoutParams(dp(44),dp(44)).apply { marginEnd=dp(12) })
         }
         r.addView(text(title,if(home)26f else 24f,true),LinearLayout.LayoutParams(0,-2,1f)); add(content,r,0,4)
@@ -221,7 +236,17 @@ class MainActivity : Activity() {
             if(statusActionKind=="resume") { prefs.edit().putBoolean(FocusService.CONSUME,true).apply(); refreshLive() }
             else openAccessibility()
         }.apply { setTextColor(p.cream); background=ripple(p.ink,16); visibility=View.GONE }
-        section("Focus shortcut")
+        val personalPanel=card(content,p.surface,16,14)
+        add(personalPanel,text("PERSONAL EDITION",12f,true,p.muted))
+        add(personalPanel,text("Your apps. Your shortcuts.",22f,true),6)
+        caption(personalPanel,if(prefs.getBoolean(PersonalSettings.ENABLED,false)) "Personal shortcuts are on. Explore your profiles." else "Start the trial when you are ready. Universal shortcuts stay unchanged.",6)
+        button(personalPanel,if(prefs.getBoolean(PersonalSettings.ENABLED,false)) "Open app profiles" else "Start personal trial",true,12) {
+            if(!prefs.getBoolean(PersonalSettings.ENABLED,false)) startTrial() else show("profiles")
+        }
+        navigation(content,"App profiles","Nine themed shortcut collections") { show("profiles") }
+        navigation(content,"Personal shortcuts","Assignments, results and conflicts") { show("shortcuts") }
+        navigation(content,"X-Ray","Universal fallback") { show("xray") }
+        section("Universal shortcuts")
         val keys=card(content,p.surface,14,5); val r=row(); add(keys,r); keycaps(r,ShortcutConfig.get(prefs))
         val change=row().apply { gravity=Gravity.CENTER; minimumHeight=dp(40); isFocusable=true; setOnClickListener { openRecorder(false) } }
         change.addView(text("Change shortcut",14f,true,p.muted)); change.addView(navIcon(R.drawable.tf_chevron,p.muted),LinearLayout.LayoutParams(dp(22),dp(22)))
@@ -233,12 +258,158 @@ class MainActivity : Activity() {
         navigation(content,"Excluded apps") { show("excluded") }
         navigation(content,"Focus activity") { show("activity") }
         navigation(content,"Privacy & diagnostics") { show("diagnostics") }
-        caption(content,"Less tapping. More typing.  |  v0.6.4 X-Ray",18).gravity=Gravity.CENTER
+        caption(content,"Less tapping. More typing.  |  v0.7.0 Personal Edition",18).gravity=Gravity.CENTER
+    }
+    private data class LaunchApp(val name:String,val pkg:String)
+    private fun launchApps():List<LaunchApp> {
+        val intent=Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        return try { packageManager.queryIntentActivities(intent,0).map {
+            LaunchApp(it.loadLabel(packageManager).toString(),it.activityInfo.packageName)
+        }.filter { it.pkg!=packageName }.distinctBy { it.pkg }.sortedBy { it.name.lowercase() } }
+        catch(_:RuntimeException) { emptyList() }
+    }
+    private fun autoLink() {
+        val apps=launchApps()
+        for(app in PersonalCatalog.profiles) {
+            if(PersonalSettings.packageFor(prefs,app)==null) {
+                apps.filter { it.name.equals(app.title,true) }.singleOrNull()?.let { PersonalSettings.bind(prefs,app,it.pkg) }
+            }
+        }
+    }
+    private fun startTrial() {
+        AlertDialog.Builder(this).setTitle("Start your personal trial?")
+            .setMessage("Recommended Alt + letter shortcuts will be intercepted only in linked apps. They may replace existing keyboard symbols or shortcuts. Unavailable actions do nothing and show a short message. Calls, purchases and payment authorization are not offered. Switch off Personal shortcuts at any time.")
+            .setNegativeButton("Not now") { _,_-> if(page=="profiles") show("profiles") }
+            .setPositiveButton("Start") { _,_->
+                autoLink(); prefs.edit().putBoolean(PersonalSettings.ENABLED,true).apply(); show("profiles")
+            }.setOnCancelListener { if(page=="profiles") show("profiles") }.show()
+    }
+    private fun profilesPage() {
+        autoLink()
+        header("App profiles")
+        caption(content,"Your curated functions. Add or remove shortcuts without changing the universal engine.",6)
+        val trial=card(content,p.surface,14,12)
+        toggle(trial,"Personal shortcuts","Turn off to restore normal Alt + letter behaviour.",prefs.getBoolean(PersonalSettings.ENABLED,false)) { on->
+            if(on) startTrial() else { prefs.edit().putBoolean(PersonalSettings.ENABLED,false).apply(); show("profiles") }
+        }
+        section("Your applications")
+        val installed=launchApps().map { it.pkg }.toSet()
+        for(pair in PersonalCatalog.profiles.chunked(2)) {
+            val line=row().apply { gravity=Gravity.TOP }
+            for(app in pair) {
+                val linked=PersonalSettings.packageFor(prefs,app)
+                val tile=column().apply {
+                    background=shape(hex(app.bg),18,hex(app.accent))
+                    setPadding(dp(13),dp(14),dp(13),dp(14)); minimumHeight=dp(120); isFocusable=true
+                    setOnClickListener { show("profile:"+app.id) }
+                }
+                val mark=text(if(app.id=="openbubbles") "OB" else if(app.id=="lastwave") "LW" else if(app.id=="ytmusic") "YT" else app.title.take(1),17f,true,
+                    if(app.id=="lastwave") hex(app.fg) else Color.WHITE).apply {
+                    background=shape(hex(app.accent),10); gravity=Gravity.CENTER
+                }
+                tile.addView(mark,LinearLayout.LayoutParams(dp(34),dp(34)))
+                add(tile,text(app.title,16f,true,hex(app.fg)),10)
+                add(tile,text(if(linked==null) "Link installed app" else if(linked !in installed) "App not found" else PersonalSettings.count(prefs,app).toString()+" enabled",12f,false,hex(app.fg)),5)
+                line.addView(tile,LinearLayout.LayoutParams(0,-2,1f).apply { marginEnd=dp(5); marginStart=dp(5) })
+            }
+            if(pair.size==1) line.addView(View(this),LinearLayout.LayoutParams(0,1,1f))
+            add(content,line,9)
+        }
+        caption(content,"Enabled does not mean device-verified. Each function is an experimental native action.",14)
+    }
+    private fun chooseApp(app:PersonalCatalog.Profile) {
+        val apps=launchApps()
+        if(apps.isEmpty()) { Toast.makeText(this,"No launchable apps found",Toast.LENGTH_SHORT).show(); return }
+        val labels=apps.map { it.name+" · "+it.pkg }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("Link "+app.title).setItems(labels) { _,i->
+            val chosen=apps[i]
+            AlertDialog.Builder(this).setTitle("Link to "+chosen.name+"?")
+                .setMessage(chosen.pkg+" will receive this profile's enabled shortcuts.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Link") { _,_->
+                    if(!PersonalSettings.bind(prefs,app,chosen.pkg)) Toast.makeText(this,"Already linked to another profile",Toast.LENGTH_SHORT).show()
+                    else show("profile:"+app.id)
+                }.show()
+        }.setNegativeButton("Cancel",null).show()
+    }
+    private fun profilePage(app:PersonalCatalog.Profile) {
+        header(app.title)
+        val hero=card(content,hex(app.accent),18,10)
+        val contrast=if(app.id=="lastwave")hex(app.fg) else Color.WHITE
+        add(hero,text("YOUR PERSONAL PROFILE",12f,true,contrast))
+        add(hero,text(PersonalSettings.count(prefs,app).toString()+" enabled shortcuts",25f,true,contrast),8)
+        add(hero,text(if(prefs.getBoolean(PersonalSettings.ENABLED,false)) "Trial on · native actions only" else "Trial off · configure freely",13f,false,contrast),7)
+        val linked=PersonalSettings.packageFor(prefs,app)
+        navigation(content,if(linked==null) "Link installed app" else "Linked application",linked ?: "Select the correct app on this phone") { chooseApp(app) }
+        section("My shortcuts")
+        val active=app.actions.filter { PersonalSettings.enabled(prefs,app,it) }
+        if(active.isEmpty())caption(content,"Nothing enabled. Add a function from the library below.",8)
+        for(a in active) personalRow(app,a,true)
+        section("Available functions")
+        val inactive=app.actions.filterNot { PersonalSettings.enabled(prefs,app,it) }
+        if(inactive.isEmpty())caption(content,"All library functions are enabled.",8)
+        for(a in inactive) personalRow(app,a,false)
+        section("Universal shortcuts")
+        caption(content,ShortcutConfig.get(prefs).label+" · Focus   |   "+ShortcutConfig.getSend(prefs).label+" · Send   |   Alt + Fn · X-Ray",8)
+        button(content,"Reset recommended shortcuts",false,18) {
+            AlertDialog.Builder(this).setTitle("Reset "+app.title+"?")
+                .setMessage("Restore the recommended keys and enabled functions. The linked application stays unchanged.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Reset") { _,_->
+                    PersonalSettings.reset(prefs,app); show("profile:"+app.id)
+                }.show()
+        }
+        caption(content,"Actions use the current screen, not simulated taps. A request may be unavailable or accepted without a visible result. No action is marked verified automatically.",12)
+    }
+    private fun personalRow(app:PersonalCatalog.Profile,a:PersonalCatalog.Action,on:Boolean) {
+        val k=PersonalSettings.key(prefs,app,a)
+        val conflict=PersonalSettings.conflict(prefs,app,a,k)
+        val last=prefs.getString("personal_last_"+app.id+"_"+a.id,null)
+        val panel=card(content,p.surface,12,8)
+        toggle(panel,a.title,"Alt + "+k+" · "+(if(conflict && on) "Key conflict — inactive" else if(last!=null) last else "Not tested on this phone"),on) { enabled->
+            if(PersonalSettings.set(prefs,app,a,enabled,k))show("profile:"+app.id)
+            else chooseKey(app,a,true)
+        }
+        navigation(panel,if(on) "Change shortcut" else "Choose key and add", "Alt + "+k) { chooseKey(app,a,true) }
+    }
+    private fun chooseKey(app:PersonalCatalog.Profile,a:PersonalCatalog.Action,on:Boolean) {
+        val available=('A'..'Z').filter { !PersonalSettings.conflict(prefs,app,a,it) }
+        if(available.isEmpty()) { Toast.makeText(this,"No free keys in this profile",Toast.LENGTH_SHORT).show(); show("profile:"+app.id); return }
+        val options=available.map { "Alt + "+it }.toTypedArray()
+        AlertDialog.Builder(this).setTitle(a.title)
+            .setSingleChoiceItems(options,available.indexOf(PersonalSettings.key(prefs,app,a))) { dialog,i->
+                if(PersonalSettings.set(prefs,app,a,on,available[i])) { dialog.dismiss();show("profile:"+app.id) }
+                else Toast.makeText(this,"Key conflict",Toast.LENGTH_SHORT).show()
+            }.setNegativeButton("Cancel") { _,_->show("profile:"+app.id) }
+            .setOnCancelListener { show("profile:"+app.id) }.show()
+    }
+    private fun personalShortcuts() {
+        header("Personal shortcuts")
+        caption(content,"Alt + letter assignments are independent per app. Universal Focus and Send take precedence.",6)
+        for(app in PersonalCatalog.profiles) {
+            val active=app.actions.filter { PersonalSettings.enabled(prefs,app,it) }
+            val panel=card(content,p.surface,14,10)
+            add(panel,text(app.title,17f,true))
+            for(a in active) {
+                val k=PersonalSettings.key(prefs,app,a)
+                val conflict=PersonalSettings.conflict(prefs,app,a,k)
+                caption(panel,"Alt + "+k+"  ·  "+a.title+(if(conflict) "  ·  Conflict" else ""),7)
+            }
+            navigation(panel,"Manage profile") { show("profile:"+app.id) }
+        }
+    }
+    private fun xrayPage() {
+        header("X-Ray")
+        caption(content,"Use the universal overlay only when a direct shortcut isn't available.",8)
+        val panel=card(content,p.surface,14,10)
+        toggle(panel,"X-Ray Mode","Alt + Fn opens Essential. Tab toggles Extended. Back exits.",prefs.getBoolean(FocusService.XRAY_ENABLED,false)) { prefs.edit().putBoolean(FocusService.XRAY_ENABLED,it).apply() }
+        navigation(content,"Label style",prefs.getString(FocusService.XRAY_THEME,"auto")?.replaceFirstChar { it.uppercase() }) {
+            choice("X-Ray label style",arrayOf("Auto (system light/dark)","Monochrome","Peach"),arrayOf("auto","mono","peach"),FocusService.XRAY_THEME,"auto") { show("xray") }
+        }
+        caption(content,"The v0.6.4 discovery and click engine are unchanged.",10)
     }
     private fun openAccessibility() {
         if(serviceEnabled()) startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         else AlertDialog.Builder(this).setTitle("Allow TypeFocus to find text fields")
-            .setMessage("TypeFocus uses Android Accessibility to detect your chosen physical shortcut and inspect the current screen only when requested. It uses interface information to focus or open text inputs. Optional Smart Send also handles Enter and your explicit send shortcut in recognized editors. It does not record ordinary typing or send screen content off-device. Enable TypeFocus in Android settings to continue.")
+            .setMessage("TypeFocus uses Android Accessibility to detect your chosen physical shortcut and inspect the current screen only when requested. It uses interface information to focus or open text inputs. Optional Smart Send handles Enter and your explicit send shortcut in recognized editors. Personal profiles use explicit Alt + letter shortcuts for selected interface actions. It does not record ordinary typing or send screen content off-device. Enable TypeFocus in Android settings to continue.")
             .setNegativeButton("Not now",null).setPositiveButton("Open settings") { _,_->
                 prefs.edit().putBoolean(FocusService.CONSUME,true).putBoolean(FocusService.OPENERS,true).apply(); startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             }.show()

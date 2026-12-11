@@ -1,5 +1,11 @@
 ﻿# Changelog
 
+## v0.7.0 (Personal Edition; normal TypeFocus package)
+- Nine themed app profiles, recommended shortcuts, optional function library, editable Alt + letter bindings, per-profile reset, explicit trial toggle and linked-package selection. Exact unique launcher-label linking for OpenBubbles and LastWave if available.
+- Personal actions use a bounded foreground scan with exact semantic evidence, unique native target resolution, compact parent fallback, fresh target/window validation and one native click. No coordinate injection, background polling, new permissions, or automatic retry. Native acceptance is not verification.
+- Universal Focus, Smart Send and X-Ray preserved; configured universal chords take precedence; excluded apps respected. Calls and payment authorization not offered. PhonePe navigation only.
+- Local status per shortcut records only fixed outcome messages. Full build and device validation pending.
+
 ## v0.6.4 (Contextual X-Ray; normal TypeFocus package)
 - Carry structural collection ancestry through the bounded scan. Essential suppresses explicitly identified content items, repeated comment rows, picker tiles and media grids when hierarchy and geometry support the inference; retain editable targets and functional controls outside content rows.
 - Keep broad conversation row actions and omit redundant secondary image targets when a row action exists. Avoid blanket suppression of a whole comments/picker surface.

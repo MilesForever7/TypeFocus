@@ -27,6 +27,7 @@ class FocusService : AccessibilityService() {
     private var started = 0L
     private var origin = ""
     private var cachedChord=ShortcutConfig.default
+    private val personal by lazy { PersonalActionResolver(this) }
     private val xray by lazy { XRayController(this) { active -> updateXRayEvents(active) } }
     private fun updateXRayEvents(active:Boolean) {
         val info=serviceInfo ?: return
@@ -68,7 +69,7 @@ class FocusService : AccessibilityService() {
         connected = true
         updateInputMethodFlag()
         prefs.edit().putLong(CONNECTION_CHANGED,SystemClock.elapsedRealtime()).apply()
-        Log.i(TAG,"Service connected; v0.6.4 Contextual X-Ray; configurable key filtering requested")
+        Log.i(TAG,"Service connected; v0.7.0 Personal Edition; configurable key filtering requested")
     }
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig); xray.geometryChanged()
@@ -132,9 +133,32 @@ class FocusService : AccessibilityService() {
             if(!wasActive) xray.start(prefs.getStringSet(ShortcutConfig.EXCLUDED,emptySet()).orEmpty(),prefs.getString(XRAY_THEME,"auto") ?: "auto")
             consumed.consume(event)
             return true
-        } else if(xray.active && down) {
-            val handled=xray.key(event)
-            if(handled) { consumed.consume(event); return true }
+        } else if(down) {
+            if(prefs.getBoolean(PersonalSettings.ENABLED,false) &&
+                event.keyCode in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z && event.hasModifiers(KeyEvent.META_ALT_ON)) {
+                val pkg=activePackage()
+                val profile=PersonalSettings.profile(prefs,pkg)
+                if(pkg!=null && profile!=null && allowed(pkg)) {
+                    val action=PersonalSettings.action(prefs,profile,event)
+                    if(action!=null) {
+                        consumed.consume(event)
+                        onInterrupt()
+                        val result=try { personal.run(pkg,profile,action) } catch(e:RuntimeException) {
+                            Log.i("TypeFocusPersonal","Dispatch error "+e.javaClass.simpleName)
+                            "Action unavailable"
+                        }
+                        prefs.edit().putString("personal_last_"+profile.id+"_"+action.id,result).apply()
+                        Log.i("TypeFocusPersonal",profile.id+" "+action.id+" "+result)
+                        if(result=="Action requested") vibrate()
+                        else android.widget.Toast.makeText(this,action.title+": "+result,android.widget.Toast.LENGTH_SHORT).show()
+                        return true
+                    }
+                }
+            }
+            if(xray.active) {
+                val handled=xray.key(event)
+                if(handled) { consumed.consume(event); return true }
+            }
         }
         // Focus keeps its original precedence, timing and implementation.
         if(!chord.matches(event)) {
