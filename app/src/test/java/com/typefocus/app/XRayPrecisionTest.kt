@@ -21,6 +21,26 @@ class XRayPrecisionTest {
         assertFalse(badge.overlaps(anchor.core()))
         assertFalse(badge.overlaps(other.core()))
     }
+    @Test fun largerBadgePreferredWhenSpaceAllows() {
+        val anchor=XRayBox(112f,112f,138f,138f)
+        val owner=XRayBox(80f,80f,180f,180f)
+        val screen=XRayBox(0f,0f,360f,400f)
+        val badge=requireNotNull(XRayPlacement.precise(anchor,owner,screen,listOf(anchor),emptyList(),1f))
+        assertEquals(16f,badge.width,0.001f)
+        assertTrue(owner.expand(3f).contains(badge))
+        assertFalse(badge.overlaps(anchor.core()))
+    }
+    @Test fun tightGeometryFallsBackWithoutRelaxingSafety() {
+        val anchor=XRayBox(112f,112f,138f,138f)
+        val owner=XRayBox(100f,100f,150f,150f)
+        val other=XRayBox(150f,100f,200f,150f)
+        val screen=XRayBox(0f,0f,360f,400f)
+        val badge=requireNotNull(XRayPlacement.precise(anchor,owner,screen,listOf(anchor,other),emptyList(),1f))
+        assertEquals(15f,badge.width,0.001f)
+        assertTrue(owner.expand(3f).contains(badge))
+        assertFalse(badge.overlaps(anchor.core()))
+        assertFalse(badge.overlaps(other.core()))
+    }
     @Test fun insufficientSpaceDoesNotFloat() {
         val owner=XRayBox(0f,0f,10f,10f)
         assertNull(XRayPlacement.precise(owner,owner,owner,listOf(owner),emptyList(),1f))
