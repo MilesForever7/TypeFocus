@@ -140,13 +140,6 @@ class FocusService : AccessibilityService() {
             return false
         }
         val sendChord=prefs.getBoolean(SMART_SEND,false) && ShortcutConfig.getSend(prefs).matches(event)
-        // Deliberate diagnostic chord only, with existing shortcuts taking priority.
-        if(down && !sendChord && !chord.matches(event) && event.device?.let { !it.isExternal && it.name=="TitanKey" }==true &&
-            event.hasModifiers(KeyEvent.META_CTRL_ON or KeyEvent.META_SHIFT_ON) &&
-            event.keyCode==when(prefs.getString(BlackBox.MARK,"K")) { "K"->KeyEvent.KEYCODE_K; "J"->KeyEvent.KEYCODE_J; else->-1 } &&
-            allowed(activePackage()) && BlackBox.mark()) {
-            consumed.consume(event); vibrate(); return true
-        }
         // Preserve configured Focus/Send chords even inside X-Ray.
         if(down && (chord.matches(event) || sendChord)) xray.stop("existing shortcut")
         else if(down && prefs.getBoolean(XRAY_ENABLED,false) &&
@@ -196,6 +189,20 @@ class FocusService : AccessibilityService() {
                         return true
                     }
                 }
+            }
+            val reportKey = when(prefs.getString(BlackBox.MARK,"K")) {
+                "K" -> KeyEvent.KEYCODE_K
+                "J" -> KeyEvent.KEYCODE_J
+                else -> KeyEvent.KEYCODE_UNKNOWN
+            }
+            // Run after configured Focus, Send and per-app actions get their chance.
+            if(reportKey!=KeyEvent.KEYCODE_UNKNOWN && event.keyCode==reportKey &&
+                event.hasModifiers(KeyEvent.META_CTRL_ON) &&
+                event.device?.let { !it.isExternal && it.name=="TitanKey" }==true &&
+                allowed(activePackage()) && BlackBox.mark()) {
+                consumed.consume(event)
+                vibrate()
+                return true
             }
             if(xray.active) {
                 val handled=xray.key(event)

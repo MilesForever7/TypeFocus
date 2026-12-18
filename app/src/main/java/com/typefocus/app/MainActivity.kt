@@ -259,7 +259,7 @@ class MainActivity : Activity() {
         navigation(content,"Excluded apps") { show("excluded") }
         navigation(content,"Focus activity") { show("activity") }
         navigation(content,"Privacy & diagnostics") { show("diagnostics") }
-        caption(content,"Less tapping. More typing.  |  v0.7.4 Alpha · Black Box",18).gravity=Gravity.CENTER
+        caption(content,"Less tapping. More typing.  |  v0.7.4 Alpha 2 · Black Box",18).gravity=Gravity.CENTER
     }
     private data class LaunchApp(val name:String,val pkg:String)
     private fun launchApps():List<LaunchApp> {
@@ -536,8 +536,8 @@ class MainActivity : Activity() {
             prefs.edit().putBoolean(BlackBox.ENABLE,it).apply(); BlackBox.enable(it)
         }
         caption(box,BlackBox.latest(),8)
-        navigation(box,"Flag last session",when(prefs.getString(BlackBox.MARK,"K")){"Off"->"Off";else->"Fn + Shift + "+prefs.getString(BlackBox.MARK,"K")}) {
-            choice("Report a missed action",arrayOf("Fn + Shift + K","Fn + Shift + J","Off"),arrayOf("K","J","Off"),BlackBox.MARK,"K") { show("diagnostics") }
+        navigation(box,"Flag last session",when(prefs.getString(BlackBox.MARK,"K")){"Off"->"Off";else->"Fn + "+prefs.getString(BlackBox.MARK,"K")}) {
+            choice("Report a missed action",arrayOf("Fn + K","Fn + J","Off"),arrayOf("K","J","Off"),BlackBox.MARK,"K") { show("diagnostics") }
         }
         button(box,"Mark last session as failed",false,8) {
             Toast.makeText(this,if(BlackBox.mark()) "Session flagged" else "No recorded session",Toast.LENGTH_SHORT).show()
