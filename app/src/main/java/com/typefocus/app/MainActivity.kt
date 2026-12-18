@@ -259,7 +259,7 @@ class MainActivity : Activity() {
         navigation(content,"Excluded apps") { show("excluded") }
         navigation(content,"Focus activity") { show("activity") }
         navigation(content,"Privacy & diagnostics") { show("diagnostics") }
-        caption(content,"Less tapping. More typing.  |  v0.7.4 Alpha 4 · Black Box",18).gravity=Gravity.CENTER
+        caption(content,"Less tapping. More typing.  |  v0.7.5 · Black Box",18).gravity=Gravity.CENTER
     }
     private data class LaunchApp(val name:String,val pkg:String)
     private fun launchApps():List<LaunchApp> {
@@ -407,6 +407,11 @@ class MainActivity : Activity() {
         caption(content,"Use the universal overlay only when a direct shortcut isn't available.",8)
         val panel=card(content,p.surface,14,10)
         toggle(panel,"X-Ray Mode","Alt + Fn opens Essential. Tab toggles Extended. Back exits.",prefs.getBoolean(FocusService.XRAY_ENABLED,false)) { prefs.edit().putBoolean(FocusService.XRAY_ENABLED,it).apply() }
+        val seconds=prefs.getString("manual_idle_seconds","8")
+        navigation(content,"Hide after","$seconds seconds") {
+            choice("Hide X-Ray after inactivity",arrayOf("5 seconds","8 seconds","10 seconds","15 seconds"),
+                arrayOf("5","8","10","15"),"manual_idle_seconds","8") { show("xray") }
+        }
         navigation(content,"Label style",prefs.getString(FocusService.XRAY_THEME,"app")?.replaceFirstChar { it.uppercase() }) {
             choice("X-Ray label style",arrayOf("App colours","Auto (system light/dark)","Monochrome","Peach"),arrayOf("app","auto","mono","peach"),FocusService.XRAY_THEME,"app") { show("xray") }
         }

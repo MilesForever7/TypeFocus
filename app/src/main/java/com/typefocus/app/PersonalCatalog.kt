@@ -24,8 +24,13 @@ internal object PersonalCatalog {
     private fun menu()=a("menu","More options",'M',false,"more options|overflow menu","menu_button|overflow_button|action_bar_overflow|menuitem_overflow")
     private fun home()=a("home","Home",'H',true,"home|home feed","home_tab|feed_tab|nav_home")
     private fun library()=a("library","Library",'L',false,"library|your library","library_tab|nav_library")
-    private fun play()=a("play","Play / pause",'P',true,"play|pause|play music|pause music|play playback|pause playback|play pause|play or pause|resume playback","play_pause|play_pause_button|player_play_pause|play_button|pause_button|play_pause_btn|btn_play_pause|player_play_button")
-    private fun now()=a("now","Now playing",'O',true,"now playing|open player|expand player|open now playing|expand mini player|open full player","now_playing|mini_player|mini_player_container|now_playing_button|mini_player_button|mini_player_root")
+    private fun musicSearch()=search().copy(title="Search music",
+        labels=search().labels+setOf("search library","search your library","search downloads","search downloaded music",
+            "search in library","search in downloads","search in playlist","search songs","search this playlist",
+            "filter songs","filter downloads","find in playlist","find in library","search in your library"),
+        ids=search().ids+setOf("library search","downloads search","search library","playlist search","library search button"))
+    private fun play()=a("play","Play / pause",'P',true,"play|pause|play music|pause music|play playback|pause playback|play pause|play or pause|resume playback|pause song|play song|pause track|resume song|pause music playback|resume music","play_pause|play_pause_button|player_play_pause|play_button|pause_button|play_pause_btn|btn_play_pause|player_play_button")
+    private fun now()=a("now","Now playing",'O',true,"now playing|open player|expand player|open now playing|expand mini player|open full player|show player|expand now playing|show now playing|expand music player|open mini player","now_playing|mini_player|mini_player_container|now_playing_button|mini_player_button|mini_player_root")
     private fun queue()=a("queue","Queue",'Q',false,"queue|play queue|up next","queue_button|queue_tab|up_next")
     private fun history()=a("history","History",'Y',false,"history|transaction history|payment history|transactions|view transaction history","history_tab|nav_history|history_button|transaction_history|transaction_history_tab|transactions_tab")
     private fun saved()=a("saved","Saved items",'B',false,"saved|saved posts|bookmarks","saved_tab|saved_posts|bookmarks_button")
@@ -41,6 +46,7 @@ internal object PersonalCatalog {
             attachments(),search(),newChat(),chats(),a("emoji","Emoji / sticker picker",'E',false,"emoji|emoji picker|stickers|open emoji picker","emoji_button|emoji_picker|emoji_btn|emoji_picker_btn",true),info(),menu(),back(),archived(),chatHome())),
         Profile("openbubbles","OpenBubbles",null,"#F5F8FF","#193C73","#2379EF","#E4EDFF",listOf(attachments(),search(),newChat(),chats(),info(),menu(),back(),archived(),chatHome())),
         Profile("instagram","Instagram","com.instagram.android","#FFF4F8","#582342","#C13584","#F8E1ED",listOf(
+            a("stories","Choose a story",'T',false,"",""),
             inbox(),a("search","Explore / search",'S',true,"search|explore","search_tab|explore_tab"),home(),
             a("new","Create post",'N',false,"create|new post|create post","action_bar_left_button|create_button|new_post_button"),
             saved(),a("reels","Reels",'R',false,"reels","clips_tab|reels_tab"),
@@ -56,9 +62,9 @@ internal object PersonalCatalog {
             newChat().copy(title="New chat"),search().copy(title="Search chats"),attachments(),
             a("list","Conversation list",'L',false,"open sidebar|open navigation menu|chat history|conversation list|show sidebar","sidebar_button|navigation_menu_button"),menu())),
         Profile("lastwave","LastWave",null,"#F4F3EA","#23351A","#70C918","#E1EDC9",listOf(
-            search().copy(title="Search music"),play(),now(),queue(),library())),
+            musicSearch(),play(),now(),queue(),library())),
         Profile("ytmusic","YouTube Music","com.google.android.apps.youtube.music","#191919","#FFFFFF","#ED3333","#303030",listOf(
-            search().copy(title="Search music"),play(),now(),queue(),library(),home())),
+            musicSearch(),play(),now(),queue(),library(),home())),
         Profile("phonepe","PhonePe","com.phonepe.app","#F6EFFF","#462471","#6734AA","#E9DDFA",listOf(
             search(),home(),history().copy(recommended=true),
             a("profile","Profile",'I',false,"profile|your profile","profile_button|profile_tab"),

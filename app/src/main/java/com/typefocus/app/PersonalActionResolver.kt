@@ -15,7 +15,7 @@ import java.util.ArrayDeque
 @Suppress("DEPRECATION")
 internal class PersonalActionResolver(private val service:AccessibilityService) {
     private data class Entry(val node:Node,val depth:Int,val parent:Int?)
-    private data class Target(val node:Node,val bounds:Rect,val depth:Int,val id:String,val desc:String,val clazz:String)
+    private data class Target(val node:Node,val bounds:Rect,val depth:Int,val id:String,val desc:String,val clazz:String,val parent:Int?)
     private data class Match(val index:Int,val evidence:Node,val bounds:Rect,val id:String,val desc:String,val text:String)
     private val density get()=service.resources.displayMetrics.density
     private fun bounds(n:Node)=Rect().also { n.getBoundsInScreen(it) }
@@ -54,7 +54,43 @@ internal class PersonalActionResolver(private val service:AccessibilityService) 
         }
         cursor?.recycle();return false
     }
+    private val transportLabels = setOf("next", "next track", "next song", "skip next",
+        "skip to next", "skip to next track", "previous track", "previous song", "skip previous")
+    private val scopedSearch = setOf("search library","search your library","search downloads",
+        "search downloaded music","search in library","search in downloads","search in playlist",
+        "search this playlist","find in playlist","find in library","filter downloads","filter songs")
+    private fun searchEditor(n:Node):Boolean {
+        val hint = PersonalCatalog.norm(n.hintText?.toString().orEmpty())
+        val resource = PersonalCatalog.norm(id(n).substringAfterLast('/'))
+        return edit(n) && n.isEnabled && !sensitive(n) &&
+            n.actionList.any { it.id==Node.ACTION_FOCUS } &&
+            (hint=="search" || hint.startsWith("search ") || hint in scopedSearch ||
+                resource.split(" ").contains("search"))
+    }
+
+    private fun playerBar(targets:List<Target>, clip:Rect, playback:Set<Int>, skip:Set<Int>):Int? =
+        targets.indices.singleOrNull { index ->
+            val t=targets[index]
+            val b=t.bounds
+            b.width() >= clip.width()*0.65f && b.height() in (32*density).toInt()..(104*density).toInt() &&
+                b.centerY() > clip.top + clip.height()*0.55f && clip.contains(b) &&
+                !PersonalCatalog.riskyControl(t.id,t.desc) && !edit(t.node) &&
+                playback.any { targets[it].parent==index && b.contains(targets[it].bounds) } &&
+                skip.any { targets[it].parent==index && b.contains(targets[it].bounds) }
+        }
+
+    private fun freshTarget(t:Target, root:Node):Boolean {
+        val n=t.node
+        return n.refresh() && same(n,root) && safeClick(n) && !sensitive(n) && bounds(n)==t.bounds &&
+            id(n)==t.id && desc(n)==t.desc && clazz(n)==t.clazz && !PersonalCatalog.riskyControl(t.id,t.desc)
+    }
+
     fun run(pkg:String,profile:PersonalCatalog.Profile,action:PersonalCatalog.Action,onMenu:(Set<String>)->Unit):String {
+        val music = profile.id=="lastwave" || profile.id=="ytmusic"
+        val playAction = if(music) profile.actions.firstOrNull { it.id=="play" } else null
+        val playback = mutableSetOf<Int>()
+        val skip = mutableSetOf<Int>()
+        val searchFields = ArrayList<Node>()
         val started=SystemClock.uptimeMillis()
         val r=root(pkg) ?: return "No active app"
         val queue=ArrayDeque<Entry>()
@@ -86,12 +122,25 @@ internal class PersonalActionResolver(private val service:AccessibilityService) 
                     if(clickable) {
                         parent?.let { hasActionChild.add(it) }
                         targetIndex=targets.size
-                        targets.add(Target(Node.obtain(n),b,depth,nodeId,description,kind))
+                        targets.add(Target(Node.obtain(n),b,depth,nodeId,description,kind,parent))
                     }
                     // Read only bounded, non-editor control labels; generic Compose nodes can
                     // expose semantics as text rather than native Button/TextView classes.
                     val text=if(!edit(n) && n.childCount==0)
                         n.text?.toString()?.takeIf { it.length<=80 }.orEmpty() else label(n)
+                    if (music && visible && action.id=="search" && searchEditor(n))
+                        searchFields.add(Node.obtain(n))
+                    if (music && visible && targetIndex!=null && !edit(n) && n.isEnabled) {
+                        val owner = targets[targetIndex]
+                        if (clickable || compact(owner.bounds,b)) {
+                            if (playAction!=null && PersonalCatalog.matches(playAction,nodeId,description,text))
+                                playback.add(targetIndex)
+                            if (PersonalCatalog.norm(description) in transportLabels ||
+                                PersonalCatalog.norm(text) in transportLabels ||
+                                PersonalCatalog.norm(nodeId.substringAfterLast('/')) in setOf("next button","player next","skip next"))
+                                skip.add(targetIndex)
+                        }
+                    }
                     if(clickable && PersonalFlowPolicy.supports(action.id)) {
                         before.add(PersonalFlowPolicy.controlKey(r.windowId,nodeId,kind,b.left,b.top,b.right,b.bottom))
                     }
@@ -117,6 +166,35 @@ internal class PersonalActionResolver(private val service:AccessibilityService) 
                 } finally { n.recycle() }
             }
             if(action.editor && editors.isEmpty())return "Open a composer first"
+            if (searchFields.size==1) {
+                val field=searchFields.first()
+                val current=root(pkg) ?: return "App changed"
+                try {
+                    if (current.windowId!=r.windowId || !field.refresh() || !same(field,current) ||
+                        !field.isVisibleToUser || !searchEditor(field) || locked()) return "Search changed"
+                    val ok=field.isFocused || field.performAction(Node.ACTION_FOCUS)
+                    BlackBox.add("music search editor accepted=$ok")
+                    return if(ok) "Action requested" else "Search field unavailable"
+                } finally { current.recycle() }
+            }
+            val bar = if(music) playerBar(targets,clip,playback,skip) else null
+            if(music) BlackBox.add("music playback="+playback.size+" transport="+skip.size+
+                " miniPlayer="+(bar!=null)+" searchFields="+searchFields.size)
+            if (action.id=="now" && bar!=null && matches.isEmpty()) {
+                val current=root(pkg) ?: return "App changed"
+                try {
+                    val t=targets[bar]
+                    val play=playback.singleOrNull { targets[it].parent==bar } ?: return "Ambiguous player"
+                    val next=skip.firstOrNull { targets[it].parent==bar && it!=play } ?: return "Player unavailable"
+                    if(current.windowId!=r.windowId || !freshTarget(t,current) ||
+                        !freshTarget(targets[play],current) || !freshTarget(targets[next],current) ||
+                        !stillUnder(targets[play].node,t.node) || !stillUnder(targets[next].node,t.node) ||
+                        locked())return "Player changed"
+                    val ok=t.node.performAction(Node.ACTION_CLICK)
+                    BlackBox.add("mini player accepted=$ok")
+                    return if(ok)"Action requested" else "Player rejected action"
+                } finally { current.recycle() }
+            }
             val usable=matches.filter { m ->
                 val t=targets[m.index]
                 val native=m.evidence==t.node
@@ -127,7 +205,45 @@ internal class PersonalActionResolver(private val service:AccessibilityService) 
                 closeToEditor && (native || m.index !in hasActionChild)
             }
             BlackBox.add("visited=$visited targets="+targets.size+" matches="+matches.size+" usable="+usable.map { it.index }.distinct().size)
-            val index=PersonalCatalog.unique(usable.map { it.index }) ?: run {
+            val preferred = when {
+                !music -> emptyList()
+                action.id=="play" && bar!=null -> usable.filter { targets[it.index].parent==bar }
+                action.id=="play" -> usable.filter {
+                    val name=PersonalCatalog.norm(it.id.substringAfterLast('/'))
+                    name in setOf("player play pause","play pause button","player play button") ||
+                        PersonalCatalog.norm(it.desc) in setOf("pause","pause music","pause playback")
+                }
+                action.id=="search" -> usable.filter {
+                    PersonalCatalog.norm(it.desc) in scopedSearch || PersonalCatalog.norm(it.text) in scopedSearch
+                }
+                else -> emptyList()
+            }
+            val index=PersonalCatalog.unique(preferred.map { it.index }) ?: PersonalCatalog.unique(usable.map { it.index }) ?: run {
+                if (music) {
+                    usable.distinctBy { it.index }.take(4).forEach {
+                        val t=targets[it.index]
+                        BlackBox.add("music candidate "+SmartSendObserver.safeId(t.node)+" "+t.bounds.toShortString()+
+                            " parent="+t.parent+" playerChild="+(bar!=null && t.parent==bar))
+                    }
+                    if (action.id=="play") {
+                        val choices=usable.distinctBy { it.index }.map { targets[it.index] }
+                        if (choices.size in 2..3 && choices.all { t ->
+                            !edit(t.node) && t.node.isClickable && clip.contains(t.bounds) &&
+                                PersonalCatalog.matches(action,t.id,t.desc,t.node.text?.toString().orEmpty()) &&
+                                choices.none { other -> other !== t && Rect.intersects(t.bounds,other.bounds) }
+                        }) {
+                            val controls=choices.map { t ->
+                                val b=t.bounds
+                                PersonalFlowPolicy.controlKey(r.windowId,t.id,t.clazz,b.left,b.top,b.right,b.bottom)
+                            }.toSet()
+                            if (controls.size==choices.size) {
+                                onMenu(controls)
+                                return "Choose a playback control"
+                            }
+                        }
+                    }
+                    if (usable.isEmpty() && action.id=="search") return "No search control on this screen"
+                }
                 Log.i("TypeFocusPersonal","DISCOVERY "+profile.id+" "+action.id+" visited="+visited+
                     " native="+targets.size+" matches="+matches.size+" eligible="+usable.size)
                 if(service.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE!=0)
@@ -139,6 +255,8 @@ internal class PersonalActionResolver(private val service:AccessibilityService) 
             val current=root(pkg) ?: return "App changed"
             try {
                 val n=t.node; val evidence=chosen.evidence
+                if (music && action.id=="play" && bar!=null && t.parent==bar &&
+                    (!freshTarget(targets[bar],current) || !stillUnder(n,targets[bar].node))) return "Player changed"
                 if(current.windowId!=r.windowId || !n.refresh() || !evidence.refresh() ||
                     !same(n,current) || !same(evidence,current) || !safeClick(n) ||
                     !evidence.isVisibleToUser || !evidence.isEnabled || sensitive(n) || sensitive(evidence) ||
@@ -159,6 +277,7 @@ internal class PersonalActionResolver(private val service:AccessibilityService) 
             return "Action unavailable"
         } finally {
             Log.i("TypeFocusPerf","personal scan nodes="+visited+" total_ms="+(SystemClock.uptimeMillis()-started))
+            searchFields.forEach { it.recycle() }
             queue.forEach { it.node.recycle() }
             targets.forEach { it.node.recycle() }
             matches.forEach { it.evidence.recycle() }

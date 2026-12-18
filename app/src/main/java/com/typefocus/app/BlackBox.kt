@@ -71,7 +71,7 @@ internal object BlackBox {
         flush()
         val all=db.all
         val ids=all.keys.mapNotNull { it.drop(1).toLongOrNull() }.distinct().sortedDescending()
-        return "TypeFocus 0.7.4 Alpha 4 • internal observations only. Unfinished sessions are unverified.\n\n"+
+        return "TypeFocus 0.7.5 • internal observations only. Unfinished sessions are unverified.\n\n"+
             ids.joinToString("\n\n") { (all["r$it"] ?: all["f$it"]).toString() }
     }
 }

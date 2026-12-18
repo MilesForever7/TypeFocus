@@ -76,7 +76,7 @@ class FocusService : AccessibilityService() {
         connected = true
         updateInputMethodFlag()
         prefs.edit().putLong(CONNECTION_CHANGED,SystemClock.elapsedRealtime()).apply()
-        Log.i(TAG,"Service connected; v0.7.4 Alpha 4 Black Box; configurable key filtering requested")
+        Log.i(TAG,"Service connected; v0.7.5 Black Box; configurable key filtering requested")
     }
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig); xray.geometryChanged()
@@ -165,17 +165,29 @@ class FocusService : AccessibilityService() {
                         consumed.consume(event)
                         onInterrupt()
                         BlackBox.begin(profile.id,action.id)
-                            val result=try { personal.run(pkg,profile,action) { before ->
-                            xray.startContinuation(pkg,action.id,before,
-                                prefs.getStringSet(ShortcutConfig.EXCLUDED,emptySet()).orEmpty(),
-                                prefs.getString(XRAY_THEME,"app") ?: "app")
-                        } } catch(e:RuntimeException) {
+                        val result=try {
+                            val blocked=prefs.getStringSet(ShortcutConfig.EXCLUDED,emptySet()).orEmpty()
+                            val style=prefs.getString(XRAY_THEME,"app") ?: "app"
+                            if (profile.id=="instagram" && action.id=="stories") {
+                                xray.startContinuation(pkg,"stories",emptySet(),blocked,style)
+                                if (xray.active) "Action requested" else "Stories unavailable"
+                            } else {
+                                personal.run(pkg,profile,action) { before ->
+                                    val next=if(action.id=="play") "choosePlay" else action.id
+                                    xray.startContinuation(pkg,next,before,blocked,style)
+                                }
+                            }
+                        } catch(e:RuntimeException) {
                             Log.i("TypeFocusPersonal","Dispatch error "+e.javaClass.simpleName)
                             "Action unavailable"
                         }
                         prefs.edit().putString("personal_last_"+profile.id+"_"+action.id,result).apply()
                         BlackBox.add("dispatch "+result)
-                            if(result!="Action requested")BlackBox.flag("dispatch unavailable")
+                        if(result=="Choose a playback control" && xray.active) {
+                            vibrate()
+                            return true
+                        }
+                        if(result!="Action requested")BlackBox.flag("dispatch unavailable")
                             else if(PersonalFlowPolicy.supports(action.id) && profile.id!="phonepe" &&
                                 (action.id!="inbox" || profile.id in setOf("instagram","whatsapp","openbubbles")) && !xray.active)
                                 BlackBox.flag("no overlay session")

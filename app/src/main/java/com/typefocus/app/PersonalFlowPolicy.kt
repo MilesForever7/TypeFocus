@@ -19,6 +19,7 @@ internal object PersonalFlowPolicy {
         "contact" to setOf("contact","contacts"),
         "poll" to setOf("poll"),
         "event" to setOf("event"),
+        "schedule" to setOf("schedule","schedule message"),
         "sticker" to setOf("sticker","stickers"))
     private val options=mapOf(
         "settings" to setOf("settings"),
@@ -29,7 +30,7 @@ internal object PersonalFlowPolicy {
         "help" to setOf("help"),
         "new tab" to setOf("new tab"),
         "linked devices" to setOf("linked devices"))
-    fun supports(action:String)=action=="attach" || action=="menu" || action=="inbox"
+    fun supports(action:String)=action=="attach" || action=="menu" || action=="inbox" || action=="stories"
     fun conversationScope(id:String,collection:Boolean):Boolean {
         val words=PersonalCatalog.norm(id).split(' ').toSet()
         return words.any { it in setOf("inbox","conversation","conversations","thread","threads","chats","direct","chat") } &&
