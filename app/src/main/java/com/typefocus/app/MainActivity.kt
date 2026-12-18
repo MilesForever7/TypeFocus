@@ -215,6 +215,7 @@ class MainActivity : Activity() {
         pageScroll.requestApplyInsets()
         pageScroll.post { if(pageScroll===scroll) { window.decorView.rootWindowInsets?.let { applyInsets(it) }; pageScroll.requestApplyInsets() } }
         when(target) {
+            "scroll"->scrollPage(); "backup"->backups()
             "home"->home(); "recorder"->recorder(); "preferences"->preferences(); "excluded"->excluded(); "activity"->activityPage(); "diagnostics"->diagnostics(); "test"->testPage()
             "profiles"->profilesPage(); "shortcuts"->personalShortcuts(); "xray"->xrayPage()
             else->if(profile!=null) profilePage(profile) else home()
@@ -267,7 +268,9 @@ class MainActivity : Activity() {
         }
         navigation(content,"App profiles","Nine themed shortcut collections") { show("profiles") }
         navigation(content,"Personal shortcuts","Assignments, results and conflicts") { show("shortcuts") }
-        navigation(content,"X-Ray","Universal fallback") { show("xray") }
+        navigation(content,"Ready to Scroll","Hold Alt + Fn · Custom keyboard") { show("scroll") }
+        navigation(content,"Backup & restore","Save or import your settings") { show("backup") }
+        navigation(content,"X-Ray","Layout, teaching and feedback") { show("xray") }
         section("Universal shortcuts")
         val keys=card(content,p.surface,14,5); val r=row(); add(keys,r); keycaps(r,ShortcutConfig.get(prefs))
         val change=row().apply { gravity=Gravity.CENTER; minimumHeight=dp(40); isFocusable=true; setOnClickListener { openRecorder(false) } }
@@ -280,7 +283,7 @@ class MainActivity : Activity() {
         navigation(content,"Excluded apps") { show("excluded") }
         navigation(content,"Focus activity") { show("activity") }
         navigation(content,"Privacy & diagnostics") { show("diagnostics") }
-        caption(content,"Less tapping. More typing.  |  v0.8.1 · Black Box",18).gravity=Gravity.CENTER
+        caption(content,"Less tapping. More typing.  |  v0.9.0 · Black Box",18).gravity=Gravity.CENTER
     }
     private data class LaunchApp(val name:String,val pkg:String)
     private fun launchApps():List<LaunchApp> {
@@ -315,6 +318,9 @@ class MainActivity : Activity() {
             if(on) startTrial() else { prefs.edit().putBoolean(PersonalSettings.ENABLED,false).apply(); show("profiles") }
         }
         navigation(content,"Dictionary","Add apps, teach controls and manage keys") { dictionaryApps() }
+        toggle(content,"Isolate Alt · experimental","Keep Titan Alt presses out of the keyboard app. May affect symbols and one-shot Alt. Disable if typing changes.",prefs.getBoolean("alt_isolation",false)) {
+            prefs.edit().putBoolean("alt_isolation",it).apply()
+        }
         toggle(content,"Clear shortcut modifiers","Ask the active editor to release shortcut modifiers on Android 13 and later.",prefs.getBoolean("clear_modifiers",true)) {
             prefs.edit().putBoolean("clear_modifiers",it).apply()
         }
@@ -326,7 +332,7 @@ class MainActivity : Activity() {
                 Toast.makeText(this,"Open the target app and press Alt + Fn within a minute",Toast.LENGTH_LONG).show()
             }
         }
-        caption(content,"Teach from any supported app. Press Alt + Fn, release, then Space and T. Pick a badge, a new key and its behaviour.")
+        caption(content,"Teach from any supported app. Press Alt + Fn, release, then Space and T. Tap a control or press its badge. Choose screen or app, a new letter and its behaviour.")
         section("Your applications")
         val installed=launchApps().map { it.pkg }.toSet()
         for(pair in PersonalCatalog.profiles.chunked(2)) {
@@ -366,7 +372,8 @@ class MainActivity : Activity() {
                 } else {
                     val k=keys[index-1]
                     val path=KeyDictionary.base(a.pkg)+k
-                    val free=('A'..'Z').filter { it !in keys && it !in KeyDictionary.blocked(prefs,a.pkg) }
+                    val free=('A'..'Z').filter { k2-> k2 !in keys && k2 !in KeyDictionary.blocked(prefs,a.pkg) &&
+                        prefs.all.keys.none { it.startsWith("scope/"+a.pkg+"/") && it.endsWith("/"+k2) } }
                     AlertDialog.Builder(this).setTitle("Fn + "+k).setItems((listOf("Remove shortcut")+free.map { "Move to Fn + "+it }).toTypedArray()) { _,j ->
                         val edit=prefs.edit().remove(path)
                         if(j>0)edit.putString(KeyDictionary.base(a.pkg)+free[j-1],prefs.getString(path,null))
@@ -460,11 +467,143 @@ class MainActivity : Activity() {
             navigation(panel,"Manage profile") { show("profile:"+app.id) }
         }
     }
+    private fun scrollPage() {
+        header("Ready to Scroll")
+        val panel=card(content,p.surface,12)
+        toggle(panel,"Scroll Mode","Hold Alt for the triple pulse, then press Fn. Back exits.",prefs.getBoolean("scroll_on",true)) {
+            prefs.edit().putBoolean("scroll_on",it).apply()
+        }
+        val time=prefs.getString("scroll_delay","2500")?.toIntOrNull() ?: 2500
+        navigation(panel,"Hold Alt",""+time/1000f+" seconds") {
+            choice("Hold duration",arrayOf("1 s","1.5 s","2 s","2.5 s","3 s"),arrayOf("1000","1500","2000","2500","3000"),"scroll_delay","2500"){show("scroll")}
+        }
+        val board=card(content,if(dark)hex("#1C302C") else hex("#E2EEE7"),10)
+        val mapped=ScrollKeys.keys.filter { ScrollKeys.action(prefs,it)>0 }
+        add(board,text("${mapped.length} keys configured",18f,true).apply {gravity=Gravity.CENTER},6)
+        caption(board,"Tap any letter or Space to change it.").gravity=Gravity.CENTER
+        fun cap(line:LinearLayout,title:String,key:Char?,weight:Float=1f) {
+            val act=key?.let { ScrollKeys.action(prefs,it) } ?: 0
+            val face=text(title,if(title.length>1)11f else 14f,true,when {
+                key==null->p.muted
+                act>0->Color.WHITE
+                else->p.fg
+            }).apply {
+                gravity=Gravity.CENTER
+                background=shape(when {act==0->p.surface;act<=4->hex("#11684F");act<=8->hex("#335F9E");else->hex("#805128")},8)
+                if(key!=null) {
+                    contentDescription=title+", "+ScrollKeys.actions[act]
+                    setOnClickListener {
+                        AlertDialog.Builder(this@MainActivity).setTitle("Scroll key · "+title)
+                            .setSingleChoiceItems(ScrollKeys.actions.toTypedArray(),act) { dialog,i ->
+                                prefs.edit().putInt("scroll_key_"+key.code,i).apply()
+                                dialog.dismiss();show("scroll")
+                            }.setNegativeButton("Cancel",null).show()
+                    }
+                }
+            }
+            line.addView(face,LinearLayout.LayoutParams(0,dp(38),weight).apply { setMargins(dp(1),dp(1),dp(1),dp(1)) })
+        }
+        for(letters in listOf("QWERTYUIOP","ASDFGHJKL","ZXCVBNM")) {
+            val line=row();add(board,line,if(letters[0]=='Q')12 else 1)
+            if(letters[0]=='Z')cap(line,"Alt",null,1.4f)
+            for(c in letters)cap(line,c.toString(),c)
+            if(letters[0]=='A')cap(line,"⌫",null)
+            if(letters[0]=='Z')cap(line,"Sym",null,1.6f)
+        }
+        val bottom=row();add(board,bottom,1)
+        cap(bottom,"Back",null,2f);cap(bottom,"Space",' ',5f);cap(bottom,"Fn",null,2f)
+        caption(board,"Green · direction    Blue · page    Amber · tools",10).gravity=Gravity.CENTER
+        for(group in mapped.groupBy { ScrollKeys.action(prefs,it) }.toSortedMap())
+            caption(board,group.value.map { ScrollKeys.label(it) }.joinToString(" / ")+"     "+ScrollKeys.actions[group.key],5,p.fg)
+        val options=card(content)
+        toggle(options,"Readiness pulse","Three subtle taps after the hold threshold.",prefs.getBoolean("scroll_buzz",true)){prefs.edit().putBoolean("scroll_buzz",it).apply()}
+        toggle(options,"Show key guide on entry","Use Show keys to toggle the overlay.",prefs.getBoolean("scroll_help",false)){prefs.edit().putBoolean("scroll_help",it).apply()}
+        toggle(options,"Compact indicator","Show only the mode icon.",prefs.getBoolean("scroll_compact",false)){prefs.edit().putBoolean("scroll_compact",it).apply()}
+        button(content,"Mirror directions on O, L, K, P",false) {
+            val edit=prefs.edit(); ScrollKeys.mirror.forEach { (c,a)->edit.putInt("scroll_key_"+c.code,a) };edit.apply();show("scroll")
+        }
+        button(content,"Reset scroll keys",false) {
+            val edit=prefs.edit(); ScrollKeys.keys.forEach { edit.remove("scroll_key_"+it.code) };edit.apply();show("scroll")
+        }
+        caption(content,"Letters control scrolling until Back. Video mode limits movement to one swipe per press. Top and bottom need an app that supports row navigation. Scrolling pauses outside the starting app.")
+    }
+    private fun backups() {
+        header("Backup & restore")
+        val panel=card(content)
+        caption(panel,"Save shortcuts, taught controls, favourite fingerprints, hidden items, scrolling, exclusions and preferences. Diagnostic history stays on this device.")
+        button(panel,"Export .typefocus") {
+            startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE,"TypeFocus-0.9.typefocus"),911)
+        }
+        button(panel,"Import settings",false) {
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),912)
+        }
+        caption(panel,"After selecting a file, enter a password for encryption or leave blank for a plain backup. Only import files you trust.")
+    }
+    private fun backupFile(uri:android.net.Uri,save:Boolean) {
+        val field=android.widget.EditText(this).apply {
+            hint="Optional password";inputType=129;isSaveEnabled=false
+        }
+        AlertDialog.Builder(this).setTitle(if(save)"Protect backup" else "Unlock backup").setView(field)
+            .setNegativeButton("Cancel",null).setPositiveButton(if(save)"Save" else "Read") { _,_->
+                val pass=field.text.toString();field.text.clear()
+                Thread {
+                    try {
+                        if(save) {
+                            val b=SettingsFile.export(prefs,pass)
+                            requireNotNull(contentResolver.openOutputStream(uri,"wt")).use { it.write(b) }
+                            runOnUiThread { Toast.makeText(this,"Backup saved",Toast.LENGTH_SHORT).show() }
+                        } else {
+                            val bytes=requireNotNull(contentResolver.openInputStream(uri)).use { input ->
+                                val output=java.io.ByteArrayOutputStream();val buf=ByteArray(8192)
+                                while(true) { val n=input.read(buf);if(n<0)break;require(output.size()+n<=1048576);output.write(buf,0,n) }
+                                output.toByteArray()
+                            }
+                            val data=SettingsFile.read(bytes,pass)
+                            runOnUiThread {
+                                if(isFinishing || isDestroyed)return@runOnUiThread
+                                val keys=data.keys().asSequence().toList()
+                                val overlaps=keys.count { prefs.contains(it) }
+                                val installed=launchApps().map { it.pkg }.toSet()
+                                val missing=keys.filter { it.startsWith("learned/") || it.startsWith("scope/") }
+                                    .map { it.split('/')[1] }.distinct().filter { it !in installed }
+                                fun restore(replace:Boolean) {SettingsFile.apply(prefs,data,replace);recreate()}
+                                AlertDialog.Builder(this).setTitle("Restore settings?")
+                                    .setMessage("${keys.size} entries · $overlaps existing settings. Merge keeps existing values and combines app lists. Replace resets saved settings first.\nApps not found · "+missing.joinToString().ifEmpty { "None" })
+                                    .setPositiveButton("Merge"){_,_->restore(false)}.setNeutralButton("Replace"){_,_->restore(true)}.setNegativeButton("Cancel",null).show()
+                            }
+                        }
+                    } catch(_:Exception) {runOnUiThread { Toast.makeText(this,"Check the file, password and storage access",Toast.LENGTH_LONG).show() }}
+                }.start()
+            }.show()
+    }
     private fun xrayPage() {
         header("X-Ray")
-        caption(content,"Use the universal overlay only when a direct shortcut isn't available.",8)
+        caption(content,"Learn shortcuts with Alt + Fn. Dotted badges also work directly with Fn.",8)
         val panel=card(content,p.surface,14,10)
         toggle(panel,"X-Ray Mode","Alt + Fn opens Essential. Tab toggles Extended. Back exits.",prefs.getBoolean(FocusService.XRAY_ENABLED,false)) { prefs.edit().putBoolean(FocusService.XRAY_ENABLED,it).apply() }
+        toggle(panel,"Refresh feedback","Show a moving line while remapping and a hint if discovery times out.",prefs.getBoolean("tf_feedback",true)) {
+            prefs.edit().putBoolean("tf_feedback",it).apply()
+        }
+        toggle(panel,"Minimal chat labels","Reduce secondary controls in Essential. Tab reveals Extended.",prefs.getBoolean("tf_clean",true)) {
+            prefs.edit().putBoolean("tf_clean",it).apply()
+        }
+        navigation(content,"Overlay activity","Local timing and selection attempts") {
+            AlertDialog.Builder(this).setTitle("Overlay activity").setMessage(BlackBox.summary()).setPositiveButton("Done",null).show()
+        }
+        navigation(content,"Manage screen keys and badges","Remove a rule or pin") {
+            val rules=prefs.all.keys.filter { it.startsWith("scope/") || it.startsWith("visibility/") || it.startsWith("learned/") && prefs.getString(it,"").orEmpty().endsWith(":favorite") }.sorted()
+            if(rules.isEmpty())Toast.makeText(this,"No custom rules yet",Toast.LENGTH_SHORT).show()
+            else AlertDialog.Builder(this).setTitle("Choose a rule").setItems(rules.map {
+                val a=it.split('/')
+                a[1]+" · "+when(a[0]) {
+                    "scope"->"Fn + "+a.last()+" · "+a[2].take(5)
+                    "visibility"->"Badge "+prefs.getString(it,"")+" · "+a.last().take(5)
+                    else->"Pin Fn + "+a.last()
+                }
+            }.toTypedArray()) { _,i->
+                AlertDialog.Builder(this).setMessage("Remove this rule?").setNegativeButton("Cancel",null).setPositiveButton("Remove") { _,_->prefs.edit().remove(rules[i]).apply() }.show()
+            }.show()
+        }
         toggle(panel,"Instagram Story tap","Use one verified tile tap instead of a standard click. Experimental. Only for the Instagram feed.",prefs.getBoolean("story_tap",false)) {
             prefs.edit().putBoolean("story_tap",it).apply()
         }
@@ -476,12 +615,12 @@ class MainActivity : Activity() {
         navigation(content,"Label style",prefs.getString(FocusService.XRAY_THEME,"app")?.replaceFirstChar { it.uppercase() }) {
             choice("X-Ray label style",arrayOf("App colours","Auto (system light/dark)","Monochrome","Peach"),arrayOf("app","auto","mono","peach"),FocusService.XRAY_THEME,"app") { show("xray") }
         }
-        caption(content,"App colours follow the foreground profile. Press Space in manual X-Ray to view the current app shortcut reference. Choices stay until selection or exit. A dot marks direct keys. To teach, enable the app in Dictionary, then press Space and T in X-Ray.",10)
+        caption(content,"App colours follow the foreground profile. Press Space in manual X-Ray to view the current app shortcut reference. Choices stay until selection or exit. A dot marks direct keys. To teach, enable the app in Dictionary, then press Space and T in X-Ray. Tap a button or press its badge. Back cancels.",10)
     }
     private fun openAccessibility() {
         if(serviceEnabled()) startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         else AlertDialog.Builder(this).setTitle("Allow TypeFocus to find text fields")
-            .setMessage("TypeFocus uses Android Accessibility to detect your chosen physical shortcut and inspect the current screen only when requested. It uses interface information to focus or open text inputs. Optional Smart Send handles Enter and your explicit send shortcut in recognized editors. Personal profiles use explicit Fn + letter shortcuts for selected interface actions. Black Box stores local shortcut timings, app identifiers and control structure by default. You can disable or clear it in Privacy & diagnostics. It does not record ordinary typing or send screen content off-device. Enable TypeFocus in Android settings to continue.")
+            .setMessage("TypeFocus uses Android Accessibility to detect your chosen physical shortcut and inspect the current screen only when requested. It uses interface information to focus or open text inputs. Ready to Scroll uses swipes while you control it. Teaching saves fingerprints of selected controls. Optional Smart Send handles Enter and your explicit send shortcut in recognized editors. Personal profiles use explicit Fn + letter shortcuts for selected interface actions. Black Box stores local shortcut timings, app identifiers and control structure by default. You can disable or clear it in Privacy & diagnostics. It does not record ordinary typing or send screen content off-device. Enable TypeFocus in Android settings to continue.")
             .setNegativeButton("Not now",null).setPositiveButton("Open settings") { _,_->
                 prefs.edit().putBoolean(FocusService.CONSUME,true).putBoolean(FocusService.OPENERS,true).apply(); startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             }.show()
@@ -598,7 +737,7 @@ class MainActivity : Activity() {
         val c=card(content,p.surface,16,12); add(c,text("Private by design",20f,true)); caption(c,"TypeFocus inspects the current interface when you trigger a shortcut or press Enter with Smart Send enabled. No account, cloud or internet permission is required. Recent outcome records stay on your device.",8)
         val box=card(content,p.surface,16,12)
         add(box,text("Black Box",19f,true))
-        toggle(box,"Record overlay sessions","Local only. Keeps 200 recent sessions and up to 30 flagged sessions. Includes app names, control IDs, bounds and timings.",prefs.getBoolean(BlackBox.ENABLE,true)) {
+        toggle(box,"Record overlay sessions","Local per-app totals until cleared. Keeps 200 recent sessions and up to 30 flagged sessions. Includes app names, control IDs, bounds and timings.",prefs.getBoolean(BlackBox.ENABLE,true)) {
             prefs.edit().putBoolean(BlackBox.ENABLE,it).apply(); BlackBox.enable(it)
         }
         caption(box,BlackBox.latest(),8)
@@ -644,6 +783,10 @@ class MainActivity : Activity() {
     }
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?) {
         super.onActivityResult(requestCode,resultCode,data)
+        if(requestCode in 911..912) {
+            if(resultCode==RESULT_OK)data?.data?.let { backupFile(it,requestCode==911) }
+            return
+        }
         if(requestCode==905) {
             if(resultCode==RESULT_OK) {
                 val uri=data?.data ?: return

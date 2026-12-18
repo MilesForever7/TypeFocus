@@ -44,7 +44,7 @@ internal object PersonalCatalog {
     val profiles=listOf(
         Profile("whatsapp","WhatsApp","com.whatsapp","#F5EFE3","#183E32","#147D56","#E4ECDF",listOf(
             attachments(),search(),newChat(),chats(),
-            a("once","View once",'O',true,"view once|set to view once|turn on view once|turn off view once|view once off|view once on","view_once_button|view_once_toggle|view_once|view_once_icon|once_view_button"),
+
             a("emoji","Emoji / sticker picker",'E',false,"emoji|emoji picker|stickers|open emoji picker","emoji_button|emoji_picker|emoji_btn|emoji_picker_btn",true),info(),menu(),back(),archived(),chatHome())),
         Profile("openbubbles","OpenBubbles",null,"#F5F8FF","#193C73","#2379EF","#E4EDFF",listOf(attachments(),search(),newChat(),chats(),info(),menu(),back(),archived(),chatHome())),
         Profile("instagram","Instagram","com.instagram.android","#FFF4F8","#582342","#C13584","#F8E1ED",listOf(

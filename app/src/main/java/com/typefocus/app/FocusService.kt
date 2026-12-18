@@ -29,6 +29,7 @@ class FocusService : AccessibilityService() {
     private var cachedChord=ShortcutConfig.default
     private val personal by lazy { PersonalActionResolver(this) }
     private val inputContinuation by lazy { PersonalInputContinuation(this,main) }
+    private val scrolling by lazy { ScrollMode(this,prefs,main) { pkg -> allowed(pkg) && pkg!="com.phonepe.app" } }
     private var lastVibration=0L
     private val xray by lazy { XRayController(this,{ active -> updateXRayEvents(active) },{ vibrate() }) }
     private fun updateXRayEvents(active:Boolean) {
@@ -37,7 +38,10 @@ class FocusService : AccessibilityService() {
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED or AccessibilityEvent.TYPE_VIEW_SCROLLED or
             AccessibilityEvent.TYPE_VIEW_CLICKED or AccessibilityEvent.TYPE_VIEW_FOCUSED
         val wanted=if(active) info.eventTypes or mask else AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-        if(info.eventTypes!=wanted) { info.eventTypes=wanted; serviceInfo=info }
+        val delay=if(active)16L else 100L
+        if(info.eventTypes!=wanted || info.notificationTimeout!=delay) {
+            info.eventTypes=wanted;info.notificationTimeout=delay;serviceInfo=info
+        }
     }
     private val smart by lazy { SmartSendEngine(this) { result ->
         prefs.edit().putString(SEND_RESULT,result).apply()
@@ -61,6 +65,7 @@ class FocusService : AccessibilityService() {
     private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _,key ->
         if(key == ShortcutConfig.KEY || key == ShortcutConfig.MODS) cachedChord=ShortcutConfig.get(prefs)
         if(key == CONSUME || key == ShortcutConfig.EXCLUDED || key == ShortcutConfig.KEY || key == ShortcutConfig.MODS || key == SMART_SEND || key == ShortcutConfig.SEND_KEY || key == ShortcutConfig.SEND_MODS) onInterrupt()
+        if(key=="scroll_on" && !prefs.getBoolean("scroll_on",true))scrolling.stop()
         if(key == SMART_SEND || key=="clear_modifiers") updateInputMethodFlag()
         if(key == XRAY_ENABLED || key == XRAY_THEME || key==PersonalSettings.ENABLED || key?.startsWith(PersonalSettings.PREFIX)==true) xray.stop("preference changed")
     }
@@ -76,13 +81,13 @@ class FocusService : AccessibilityService() {
         connected = true
         updateInputMethodFlag()
         prefs.edit().putLong(CONNECTION_CHANGED,SystemClock.elapsedRealtime()).apply()
-        Log.i(TAG,"Service connected; v0.8.1 Black Box; configurable key filtering requested")
+        Log.i(TAG,"Service connected; v0.9.0 Black Box; configurable key filtering requested")
     }
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig); xray.geometryChanged()
     }
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) { if(event!=null) xray.onEvent(event) }
-    override fun onInterrupt() { inputContinuation.cancel(); xray.stop("interrupted"); pendingFocus?.let { main.removeCallbacks(it) }; pendingFocus=null; pendingHaptic?.let { main.removeCallbacks(it) }; pendingHaptic=null; engine.cancel() }
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) { if(event!=null) {scrolling.check(); xray.onEvent(event)} }
+    override fun onInterrupt() { scrolling.stop(); inputContinuation.cancel(); xray.stop("interrupted"); pendingFocus?.let { main.removeCallbacks(it) }; pendingFocus=null; pendingHaptic?.let { main.removeCallbacks(it) }; pendingHaptic=null; engine.cancel() }
     override fun onDestroy() {
         XRayKeyProbe.disarm("service stopped")
         connected=false; prefs.unregisterOnSharedPreferenceChangeListener(prefListener)
@@ -144,6 +149,7 @@ class FocusService : AccessibilityService() {
             Log.i(TAG,"Shortcut modifier cleanup unavailable")
         }
     }
+    fun typeAfter(pkg:String)=inputContinuation.start(pkg,"search")
     override fun onKeyEvent(event: KeyEvent): Boolean {
         if(event.action==KeyEvent.ACTION_DOWN && event.repeatCount==0) {
             sequence++
@@ -161,7 +167,10 @@ class FocusService : AccessibilityService() {
                     catch(_:RuntimeException) {}
             },24L)
         }
-        consumed.continuation(event)?.let { return it }
+        consumed.continuation(event)?.let {
+            if(it && scrolling.active)runCatching { scrolling.repeat(event) }
+            return it
+        }
         // Explicit, time-limited diagnostic in our own visible activity only.
         if(XRayKeyProbe.handle(event) { activePackage()==packageName }) {
             consumed.consume(event); return true
@@ -173,6 +182,17 @@ class FocusService : AccessibilityService() {
             }
             return false
         }
+        val wasScrolling=scrolling.active
+        if(runCatching { scrolling.handle(event) }.getOrDefault(false)) {
+            if(!wasScrolling && scrolling.active) {
+                xray.stop("scroll mode");inputContinuation.cancel();engine.cancel()
+                pendingFocus?.let { main.removeCallbacks(it) }; pendingFocus=null
+                claimShortcut(event)
+            } else consumed.consume(event)
+            return true
+        }
+        if(event.keyCode in setOf(KeyEvent.KEYCODE_ALT_LEFT,KeyEvent.KEYCODE_ALT_RIGHT) && prefs.getBoolean("alt_isolation",false) && event.device?.let { !it.isExternal && it.name=="TitanKey" }==true && allowed(activePackage()))return true
+        if(scrolling.active)return false
         val chord=cachedChord
         val down=event.action==KeyEvent.ACTION_DOWN && event.repeatCount==0
         if(down && !KeyEvent.isModifierKey(event.keyCode) && event.scanCode!=251)inputContinuation.cancel()

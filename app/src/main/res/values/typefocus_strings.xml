@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="typefocus_service_label">TypeFocus Alpha</string>
-    <string name="typefocus_service_description">Detects your chosen hardware shortcut and inspects the current interface on demand to focus text inputs and optionally handle Enter or an explicit Send shortcut. Maps controls for hardware shortcuts. Optional Instagram Story taps use the gesture capability. Ordinary keystrokes and message text are not recorded. Local focus outcomes can be cleared or exported in the app.</string>
+    <string name="typefocus_service_description">Detects your chosen hardware shortcut and inspects the current interface on demand to focus text inputs and optionally handle Enter or an explicit Send shortcut. Maps controls for hardware shortcuts. Ready to Scroll swipes and optional Instagram Story taps use the gesture capability. Ordinary keystrokes and message text are not recorded. Local focus outcomes can be cleared or exported in the app.</string>
 </resources>

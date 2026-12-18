@@ -66,13 +66,26 @@ internal object BlackBox {
         }
         edit.apply()
     }
+    fun metric(pkg:String,key:String,value:Long=1) {
+        if(!enabled || pkg.isEmpty())return
+        val k="metric/"+pkg+"/"+key
+        db.edit().putLong(k,db.getLong(k,0L)+value).apply()
+    }
+    fun summary():String {
+        val data=db.all
+        return data.keys.filter { it.startsWith("metric/") }.map { it.split('/')[1] }.distinct().sorted().joinToString("\n\n") { pkg->
+            fun count(k:String)=data["metric/"+pkg+"/"+k] as? Long ?: 0L
+            val avg=count("elapsed")/count("draws").coerceAtLeast(1)
+            pkg+"\n"+count("draws")+" drawn · "+count("noDraw")+" without draw\n"+avg+" ms average · "+count("selections")+" attempts"
+        }.ifEmpty { "No sessions recorded yet" }
+    }
     fun session()=id
     fun latest()=lines.lineSequence().first().ifBlank { "No overlay sessions yet" }
     fun report():String {
         flush()
         val all=db.all
         val ids=all.keys.mapNotNull { it.drop(1).toLongOrNull() }.distinct().sortedDescending()
-        return "TypeFocus 0.8.1 • internal observations only. Unfinished sessions are unverified.\n\n"+
+        return "TypeFocus 0.9.0 • internal observations only. Unfinished sessions are unverified.\n\n"+
             ids.joinToString("\n\n") { (all["r$it"] ?: all["f$it"]).toString() }
     }
 }
