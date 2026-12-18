@@ -54,7 +54,7 @@ internal class XRayController(
     private var extended=false
     private var emptyNotified=false
     private var theme="auto"
-    private data class Continuation(val action:String,val before:Set<String>,val discoveryUntil:Long,var visibleUntil:Long=0L,var shown:Boolean=false,var attempts:Int=0)
+    private data class Continuation(val action:String,val before:Set<String>,val discoveryUntil:Long,var visibleUntil:Long=0L,var shown:Boolean=false,var attempts:Int=0,var validatedFrom:Long=0L, var firstFrameAt:Long=0L)
     private var startedAt=0L
     private var firstDraw=false
     private var reference=false
@@ -251,7 +251,22 @@ internal class XRayController(
             AccessibilityEvent.TYPE_VIEW_SCROLLED,AccessibilityEvent.TYPE_VIEW_CLICKED ->
                 if(e.windowId==windowId) {
                     BlackBox.add("interaction type="+e.eventType+" eventOffset="+(e.eventTime-startedAt)+" shown="+continuation?.shown+" drawn="+firstDraw)
-                    if(continuation?.shown==true)stop("flow manual interaction") else invalidate(24L)
+                    val flow=continuation
+                    val attachmentScroll = flow?.action == "attach" && origin == "com.whatsapp" &&
+                        e.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED
+                    when {
+                        flow == null || !flow.shown -> invalidate(24L)
+                        !attachmentScroll || e.eventTime <= 0L -> stop("flow manual interaction")
+                        flow.firstFrameAt > 0L && e.eventTime >= flow.firstFrameAt ->
+                            stop("flow manual interaction")
+                        e.eventTime < flow.validatedFrom ->
+                            BlackBox.add("opening scroll covered by latest scan")
+                        else -> {
+                            // Keep the previous targets for strict comparison on the next scan.
+                            BlackBox.add("opening scroll recheck")
+                            invalidate(24L, true)
+                        }
+                    }
                 }
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,AccessibilityEvent.TYPE_VIEW_FOCUSED ->
                 if(e.windowId==windowId) invalidate(24L,true)
@@ -473,7 +488,8 @@ internal class XRayController(
         }
         continuation?.let { flow ->
             if(flow.visibleUntil==0L) {
-                flow.visibleUntil=SystemClock.uptimeMillis()+PersonalFlowPolicy.WINDOW_MS
+                flow.firstFrameAt = SystemClock.uptimeMillis()
+                flow.visibleUntil = flow.firstFrameAt + PersonalFlowPolicy.WINDOW_MS
                 main.removeCallbacks(timeout); arm(PersonalFlowPolicy.WINDOW_MS)
                 Log.i(TAG,"FLOW visible 10000ms")
             }
@@ -482,6 +498,7 @@ internal class XRayController(
     private fun rebuild() {
         if(!active) return
         dirtySince=0L
+        val scanStartedAt = SystemClock.uptimeMillis()
         var scanned:Scan?=null
         try {
             val r=root() ?: run {
@@ -607,6 +624,7 @@ internal class XRayController(
                         previous.menuRole!=c.menuRole || previous.stamp!=c.stamp || previous.bounds!=c.bounds ||
                             previous.node!=c.node || previous.rowIdentity!=c.rowIdentity
                     }))return stop("flow menu changed")
+                    flow.validatedFrom = scanStartedAt
                     flow.shown=true
                 }
                 val next=ordered.mapIndexed { index,i ->

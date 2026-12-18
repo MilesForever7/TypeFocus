@@ -76,7 +76,7 @@ class FocusService : AccessibilityService() {
         connected = true
         updateInputMethodFlag()
         prefs.edit().putLong(CONNECTION_CHANGED,SystemClock.elapsedRealtime()).apply()
-        Log.i(TAG,"Service connected; v0.7.4 Alpha Black Box; configurable key filtering requested")
+        Log.i(TAG,"Service connected; v0.7.4 Alpha 4 Black Box; configurable key filtering requested")
     }
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig); xray.geometryChanged()

@@ -259,7 +259,7 @@ class MainActivity : Activity() {
         navigation(content,"Excluded apps") { show("excluded") }
         navigation(content,"Focus activity") { show("activity") }
         navigation(content,"Privacy & diagnostics") { show("diagnostics") }
-        caption(content,"Less tapping. More typing.  |  v0.7.4 Alpha 2 · Black Box",18).gravity=Gravity.CENTER
+        caption(content,"Less tapping. More typing.  |  v0.7.4 Alpha 4 · Black Box",18).gravity=Gravity.CENTER
     }
     private data class LaunchApp(val name:String,val pkg:String)
     private fun launchApps():List<LaunchApp> {
