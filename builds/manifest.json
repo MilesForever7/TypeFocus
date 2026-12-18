@@ -1,0 +1,249 @@
+[
+  {
+    "path": "builds/apk/TypeFocus-0.7.4-alpha.apk",
+    "sha256": "f78f7cf6ca13bb8a94cd8437660d3f47441fe9364e9f5ec170fcdc6b4fecfac0",
+    "bytes": 959335,
+    "saved_utc": "2026-12-14T02:32:07.683094Z",
+    "version": "0.7.4-alpha",
+    "code": 15,
+    "package": "com.typefocus.app.blackbox",
+    "signer_sha256": "a2ec0b79329c56c20ca77f5a0438cf47b3f58c5579a4ad2cfcc32ddb20efcf88",
+    "time_ist": "2026-12-14 08:01:39",
+    "time_source": "APK mtime",
+    "change": "Black Box records overlay discovery, placement, first draw, visibility samples and exit reason."
+  },
+  {
+    "path": "builds/apk/TypeFocus-0.7.4-alpha2.apk",
+    "sha256": "c761d36de76e11e88e176add14db2546a962337b0b87b328ef0e5c78e6376ee2",
+    "bytes": 959335,
+    "saved_utc": "2026-12-14T02:37:15.802115Z",
+    "version": "0.7.4-alpha2",
+    "code": 16,
+    "package": "com.typefocus.app.blackbox",
+    "signer_sha256": "a2ec0b79329c56c20ca77f5a0438cf47b3f58c5579a4ad2cfcc32ddb20efcf88",
+    "time_ist": "2026-12-14 08:07:00",
+    "time_source": "APK mtime",
+    "change": "Replaced the three-key failure marker with configurable Fn+K, Fn+J or Off."
+  },
+  {
+    "path": "builds/apk/TypeFocus-0.7.4-alpha3.apk",
+    "sha256": "ae35ae5181bd30fe99d50452e84617b7beaac6c66f31ffc39e555cda744d361b",
+    "bytes": 959335,
+    "saved_utc": "2026-12-14T04:10:59.095599Z",
+    "version": "0.7.4-alpha3",
+    "code": 16,
+    "package": "com.typefocus.app.blackbox",
+    "signer_sha256": "a2ec0b79329c56c20ca77f5a0438cf47b3f58c5579a4ad2cfcc32ddb20efcf88",
+    "time_ist": "2026-12-14 09:38:24",
+    "time_source": "APK mtime",
+    "change": "Added an opening-scroll grace period. The footer still reads Alpha 2 and both builds use code 16. No separate source snapshot recovered."
+  },
+  {
+    "path": "builds/apk/TypeFocus-0.7.4-alpha4.apk",
+    "sha256": "9da0642867fd5306bfcf1558c5f8a28eb645e44ddd1ca5c4b96a9c1ba1af6b94",
+    "bytes": 959335,
+    "saved_utc": "2026-12-14T04:18:29.756197Z",
+    "version": "0.7.4-alpha4",
+    "code": 17,
+    "package": "com.typefocus.app.blackbox",
+    "signer_sha256": "a2ec0b79329c56c20ca77f5a0438cf47b3f58c5579a4ad2cfcc32ddb20efcf88",
+    "time_ist": "2026-12-14 09:48:23",
+    "time_source": "APK mtime",
+    "change": "Rechecked opening scroll events against the latest attachment scan and updated diagnostic version labels."
+  },
+  {
+    "path": "builds/apk/TypeFocus-0.7.5.apk",
+    "sha256": "b83123cdd0689f9468f889ef57ed95e410cd23c5a5322225c78edb3b8d719d5f",
+    "bytes": 979815,
+    "saved_utc": "2026-12-14T04:52:27.625169Z",
+    "version": "0.7.5",
+    "code": 18,
+    "package": "com.typefocus.app.blackbox",
+    "signer_sha256": "a2ec0b79329c56c20ca77f5a0438cf47b3f58c5579a4ad2cfcc32ddb20efcf88",
+    "time_ist": "2026-12-14 10:22:06",
+    "time_source": "APK mtime",
+    "change": "Added Story selection, media-control disambiguation, OpenBubbles sheet checks and configurable X-Ray idle timing."
+  },
+  {
+    "path": "builds/apk/TypeFocus-0.7.6.apk",
+    "sha256": "e5bf5b6088b053a56737405bd1b9a77c3006be7d527ec79cbdd4f9cbf3f5b9c8",
+    "bytes": 983911,
+    "saved_utc": "2026-12-14T05:17:12.420168Z",
+    "version": "0.7.6",
+    "code": 19,
+    "package": "com.typefocus.app.blackbox",
+    "signer_sha256": "a2ec0b79329c56c20ca77f5a0438cf47b3f58c5579a4ad2cfcc32ddb20efcf88",
+    "time_ist": "2026-12-14 10:46:48",
+    "time_source": "APK mtime",
+    "change": "Deduplicated WhatsApp attachment tiles, remapped moving inboxes and expanded sheets, and refined PhonePe Scan QR."
+  },
+  {
+    "path": "builds/apk/TypeFocus-0.8.0.apk",
+    "sha256": "445dce1e04f286cb96e99d435728328371eff22031a6f96d8745dc2745bae4c8",
+    "bytes": 1004391,
+    "saved_utc": "2026-12-15T02:04:16.937103Z",
+    "version": "0.8.0",
+    "code": 20,
+    "package": "com.typefocus.app.blackbox",
+    "signer_sha256": "a2ec0b79329c56c20ca77f5a0438cf47b3f58c5579a4ad2cfcc32ddb20efcf88",
+    "time_ist": "2026-12-15 07:33:33",
+    "time_source": "APK mtime",
+    "change": "Introduced app dictionaries, taught shortcuts, direct-key dots, optional Story taps and editor modifier cleanup."
+  },
+  {
+    "path": "builds/apk/TypeFocus-0.8.1.apk",
+    "sha256": "d45d590931bb5b3c88e6802b0fc9494b215ba532bc6f726ec00c4746b3c55d30",
+    "bytes": 1012583,
+    "saved_utc": "2026-12-15T20:01:14.772421Z",
+    "version": "0.8.1",
+    "code": 21,
+    "package": "com.typefocus.app.blackbox",
+    "signer_sha256": "a2ec0b79329c56c20ca77f5a0438cf47b3f58c5579a4ad2cfcc32ddb20efcf88",
+    "time_ist": "2026-12-16 01:31:02",
+    "time_source": "APK mtime",
+    "change": "Added Back navigation, retained settings scroll positions, improved row placement and retried Story discovery."
+  },
+  {
+    "path": "builds/apk/TypeFocus-0.9.0.apk",
+    "sha256": "434d8edcb546f5ac30efdb35b86ebd1d71421714e90e8a58675ad1ebe42ea05b",
+    "bytes": 1049447,
+    "saved_utc": "2026-12-16T02:11:04.942525Z",
+    "version": "0.9.0",
+    "code": 22,
+    "package": "com.typefocus.app.blackbox",
+    "signer_sha256": "a2ec0b79329c56c20ca77f5a0438cf47b3f58c5579a4ad2cfcc32ddb20efcf88",
+    "time_ist": "2026-12-16 07:40:10",
+    "time_source": "APK mtime",
+    "change": "Added Ready to Scroll, configurable keys, touch teaching, spatial layouts, local overlay statistics and settings backup. Retired the built-in WhatsApp Fn+O action."
+  },
+  {
+    "path": "builds/apk/TypeFocus-v0.4-Preview.apk",
+    "sha256": "830f86a40193015ef79fd1baafc5fd4b9478b980d050d2a155e0bb87654e6658",
+    "bytes": 770805,
+    "saved_utc": "2026-12-05T05:54:59.586612Z",
+    "version": "0.4-preview",
+    "code": 4,
+    "package": "com.typefocus.app.preview",
+    "signer_sha256": "65a7dc0c0466483979932e458b1983f9ba14accebe7cb62c90d540d5fc879531",
+    "time_ist": "2026-12-05 11:24:59",
+    "time_source": "save",
+    "change": "Introduced configurable focus shortcuts, per-app exclusions, haptics and themes."
+  },
+  {
+    "path": "builds/apk/TypeFocus-v0.4.2.apk",
+    "sha256": "7734cc3b3bf1c6e8105f16b201df98dfcbe59568c95658d69c0e58a82b0a8e87",
+    "bytes": 4100128,
+    "saved_utc": "2026-12-05T10:24:39.916748Z",
+    "version": "0.4.2",
+    "code": 2,
+    "package": "com.typefocus.app",
+    "signer_sha256": "1d3233ea28f409ddb9bde297542869830a360dcb3fe002cdc7c71aa080b22fed",
+    "time_ist": "2026-12-05 15:54:39",
+    "time_source": "save",
+    "change": "Stable app-package snapshot after the 0.4.1 UI and focus work. Exact patch notes unavailable."
+  },
+  {
+    "path": "builds/apk/TypeFocus-v0.5-Preview-LaunchFix.apk",
+    "sha256": "b20455ffcb4e54c2b041ee9409857626fa3a07f671bce84502a267ca65cf4da6",
+    "bytes": 11847934,
+    "saved_utc": "2026-12-09T17:24:19.438967Z",
+    "version": "0.5.0-preview.1",
+    "code": 6,
+    "package": "com.typefocus.app.preview",
+    "signer_sha256": "65a7dc0c0466483979932e458b1983f9ba14accebe7cb62c90d540d5fc879531",
+    "time_ist": "2026-12-09 22:54:19",
+    "time_source": "save",
+    "change": "Launch fix following the AndroidX lifecycle initialisation crash."
+  },
+  {
+    "path": "builds/apk/TypeFocus-v0.5-Preview.apk",
+    "sha256": "a83f034611c75970a70febd031acc251a63036ef6c877207eb00d829db6167ba",
+    "bytes": 4108318,
+    "saved_utc": "2026-12-09T17:17:17.553977Z",
+    "version": "0.5.0-preview",
+    "code": 5,
+    "package": "com.typefocus.app.preview",
+    "signer_sha256": "65a7dc0c0466483979932e458b1983f9ba14accebe7cb62c90d540d5fc879531",
+    "time_ist": "2026-12-09 22:47:17",
+    "time_source": "save",
+    "change": "Standalone preview of the focus toggle. Known startup failure on the Titan."
+  },
+  {
+    "path": "builds/source/TypeFocus-0.7.4-alpha2-source.zip",
+    "sha256": "a0a242a837070fcb6e1f55fab19cea00abf0e92396d66cdb448f066cf6284d0d",
+    "bytes": 109806,
+    "saved_utc": "2026-12-14T02:37:20.061436Z"
+  },
+  {
+    "path": "builds/source/TypeFocus-0.7.4-alpha4-source.zip",
+    "sha256": "93e3ce1e97ec51d98f7be7f59d47b0fa194bcbccfa97d793836d88497ed77224",
+    "bytes": 109817,
+    "saved_utc": "2026-12-14T04:18:33.571247Z"
+  },
+  {
+    "path": "builds/source/TypeFocus-0.7.4-source.zip",
+    "sha256": "614e7064f6aed4f2a651bacfb1e3e2d74f0d5d9f84e193a4c4620d0647b676e7",
+    "bytes": 109793,
+    "saved_utc": "2026-12-14T02:32:03.776135Z"
+  },
+  {
+    "path": "builds/source/TypeFocus-0.7.5-source.zip",
+    "sha256": "e9408d45e4875c7b7af4b88b1a211a04e42285473cc2d6519a476b92e2fa0d31",
+    "bytes": 117480,
+    "saved_utc": "2026-12-14T04:52:22.790889Z"
+  },
+  {
+    "path": "builds/source/TypeFocus-0.7.6-source.zip",
+    "sha256": "57afc37657341c622c90a1e79adc335d2b53d369f524c6a9a95df8cb13b4b5dc",
+    "bytes": 114579,
+    "saved_utc": "2026-12-14T05:17:16.849964Z"
+  },
+  {
+    "path": "builds/source/TypeFocus-0.8.0-source.zip",
+    "sha256": "16c44615441e4fedb4748fffae08a7aea7ad17d14dd54fce7149da7a2a460e96",
+    "bytes": 125578,
+    "saved_utc": "2026-12-15T02:04:11.757250Z"
+  },
+  {
+    "path": "builds/source/TypeFocus-0.8.1-source.zip",
+    "sha256": "2f1d9d5ea69fabe723212b434ec9438b2f9439da9fa12bbaab2d513699cef1fb",
+    "bytes": 120562,
+    "saved_utc": "2026-12-15T20:01:11.733632Z"
+  },
+  {
+    "path": "builds/source/TypeFocus-0.9.0-source.zip",
+    "sha256": "6a9f7827c06179c2a7a8953df33a2d4c38dad9c68a4e9c71db53fbc21da4e232",
+    "bytes": 152430,
+    "saved_utc": "2026-12-16T02:11:01.843903Z"
+  },
+  {
+    "path": "builds/source/TypeFocus-v0.1-source.zip",
+    "sha256": "5b8cb90c84a5000281ead0926f4a00e8312a6c42c910841efed82b3f0c5772c5",
+    "bytes": 9864,
+    "saved_utc": "2026-12-04T18:45:11.725914Z"
+  },
+  {
+    "path": "builds/source/TypeFocus-v0.2-source.zip",
+    "sha256": "7659b1c12e19ca6186f1f52538cc0b7ec10951dfadbe5e00d8d2021ed1c251b6",
+    "bytes": 15731,
+    "saved_utc": "2026-12-04T19:00:21.702283Z"
+  },
+  {
+    "path": "builds/source/TypeFocus-v0.3-Semantic-source.zip",
+    "sha256": "f36064e032c2dd4d3b08af77bdc4ee04c1d47562e0cdd4937fed683c96a3dcf6",
+    "bytes": 30017,
+    "saved_utc": "2026-12-04T19:38:34.346722Z"
+  },
+  {
+    "path": "builds/source/TypeFocus-v0.4-Product-source.zip",
+    "sha256": "de52db5f32c7bbb8f5cc74b95e080d6404cd1e075c0eed05ab833878b83d9cbe",
+    "bytes": 59481,
+    "saved_utc": "2026-12-04T21:08:56.069154Z"
+  },
+  {
+    "path": "builds/source/TypeFocus-v0.4.1-source.zip",
+    "sha256": "ec90ce0ca009b70502659e495ecde44b2d284185e5b13dd0daf7e64201a8d5e4",
+    "bytes": 114496,
+    "saved_utc": "2026-12-05T07:25:57.657648Z"
+  }
+]
