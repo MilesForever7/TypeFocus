@@ -36,4 +36,16 @@ class PersonalFlowPolicyTest {
         assertEquals(setOf("gallery","audio"),PersonalFlowPolicy.newRoles(listOf("camera","camera","gallery","audio","contact"),setOf("contact")))
         assertEquals(10_000L,PersonalFlowPolicy.WINDOW_MS)
     }
+
+    @Test fun separateTilesFromNestedAndBackgroundButtons() {
+        assertTrue(PersonalFlowPolicy.attachmentTile("com.whatsapp:id/pickfiletype_gallery_holder"))
+        assertTrue(PersonalFlowPolicy.attachmentTile("pickfiletype_imagine_sheet_holder"))
+        assertFalse(PersonalFlowPolicy.attachmentTile("com.whatsapp:id/icon"))
+        assertFalse(PersonalFlowPolicy.attachmentTile("com.whatsapp:id/attachment_button"))
+    }
+    @Test fun movementIsScopedToMenus() {
+        for(id in listOf("attach","inbox","stories","menu")) assertTrue(PersonalFlowPolicy.remappable(id))
+        assertFalse(PersonalFlowPolicy.remappable("choosePlay"))
+        assertFalse(PersonalFlowPolicy.remappable(null))
+    }
 }

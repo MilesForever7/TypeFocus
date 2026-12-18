@@ -31,6 +31,11 @@ internal object PersonalFlowPolicy {
         "new tab" to setOf("new tab"),
         "linked devices" to setOf("linked devices"))
     fun supports(action:String)=action=="attach" || action=="menu" || action=="inbox" || action=="stories"
+    fun remappable(action:String?)=action!=null && supports(action)
+    fun attachmentTile(id:String):Boolean {
+        val leaf=id.substringAfterLast('/')
+        return leaf.startsWith("pickfiletype_") && leaf.endsWith("_holder")
+    }
     fun conversationScope(id:String,collection:Boolean):Boolean {
         val words=PersonalCatalog.norm(id).split(' ').toSet()
         return words.any { it in setOf("inbox","conversation","conversations","thread","threads","chats","direct","chat") } &&

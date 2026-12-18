@@ -32,6 +32,18 @@ internal object PersonalSettings {
         edit.apply()
     }
     fun migrate(prefs:SharedPreferences) {
+        if (!prefs.getBoolean("scan_migrated_076",false)) {
+            val p=PersonalCatalog.profiles.single { it.id=="phonepe" }
+            val search=p.actions.single { it.id=="search" }
+            val scan=p.actions.single { it.id=="scan" }
+            val change=prefs.edit()
+            if (key(prefs,p,search)=='S') change.putString(path(p,search,"key"),"F")
+            if (p.actions.any { it!=search && it!=scan && enabled(prefs,p,it) && key(prefs,p,it)=='S' } || 'S' in reserved(prefs))
+                change.putBoolean(path(p,scan,"on"),false)
+            if (key(prefs,p,search) in "SF" && conflict(prefs,p,search,'F'))
+                change.putBoolean(path(p,search,"on"),false)
+            change.putBoolean("scan_migrated_076",true).apply()
+        }
         if(prefs.getBoolean("personal_reserved_migrated_v072",false))return
         val reserved=reserved(prefs)
         val edit=prefs.edit()

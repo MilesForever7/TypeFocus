@@ -8,8 +8,13 @@ class PersonalCatalogTest {
         for(p in PersonalCatalog.profiles) {
             assertEquals(p.actions.size,p.actions.map { it.id }.distinct().size)
             assertEquals(p.actions.size,p.actions.map { it.key }.distinct().size)
-            assertTrue(p.actions.none { it.labels.isEmpty() || it.key !in 'A'..'Z' || PersonalFlowPolicy.protectEditing(it.key) })
+            assertTrue(p.actions.none { (it.labels.isEmpty() && !(p.id=="instagram" && it.id=="stories")) || it.key !in 'A'..'Z' || PersonalFlowPolicy.protectEditing(it.key) })
         }
+    }
+    @Test fun storyPickerRequiresStructuralDiscovery() {
+        val stories=PersonalCatalog.profiles.single { it.id=="instagram" }.actions.single { it.id=="stories" }
+        assertTrue(stories.labels.isEmpty() && stories.ids.isEmpty())
+        assertFalse(PersonalCatalog.matches(stories,"","Story",""))
     }
     @Test fun nativeSemanticMatchingIsExact() {
         val a=PersonalCatalog.profiles.first().actions.first()
@@ -29,7 +34,12 @@ class PersonalCatalogTest {
     }
     @Test fun phonePeHasNoTransactionFunctions() {
         val p=PersonalCatalog.profiles.single { it.id=="phonepe" }
-        assertEquals(setOf("search","home","history","profile","help"),p.actions.map { it.id }.toSet())
+        assertEquals(setOf("scan","search","home","history","profile","help"),p.actions.map { it.id }.toSet())
+        val scan=p.actions.single { it.id=="scan" }
+        assertEquals('S',scan.key)
+        assertTrue(PersonalCatalog.matches(scan,"","Scan QR code",""))
+        assertFalse(PersonalCatalog.matches(scan,"","Search",""))
+        assertFalse(PersonalCatalog.matches(scan,"","Confirm payment","Scan"))
         val h=p.actions.single { it.id=="history" }
         assertTrue(PersonalCatalog.matches(h,"","Payment history",""))
         assertFalse(PersonalCatalog.matches(h,"","Confirm payment",""))

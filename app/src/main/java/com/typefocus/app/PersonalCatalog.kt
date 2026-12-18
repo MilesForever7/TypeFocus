@@ -66,7 +66,8 @@ internal object PersonalCatalog {
         Profile("ytmusic","YouTube Music","com.google.android.apps.youtube.music","#191919","#FFFFFF","#ED3333","#303030",listOf(
             musicSearch(),play(),now(),queue(),library(),home())),
         Profile("phonepe","PhonePe","com.phonepe.app","#F6EFFF","#462471","#6734AA","#E9DDFA",listOf(
-            search(),home(),history().copy(recommended=true),
+            a("scan","Scan QR",'S',true,"scan|scan qr|scan qr code|qr scanner|open scanner|scanner|scan any qr|scan any qr code","scan_qr|qr_scanner|scan_button|scan_qr_code"),
+            search().copy(key='F'),home(),history().copy(recommended=true),
             a("profile","Profile",'I',false,"profile|your profile","profile_button|profile_tab"),
             a("help","Help",'M',false,"help|support","help_button|support_button")))
     )

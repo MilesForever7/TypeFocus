@@ -85,6 +85,35 @@ internal class PersonalActionResolver(private val service:AccessibilityService) 
             id(n)==t.id && desc(n)==t.desc && clazz(n)==t.clazz && !PersonalCatalog.riskyControl(t.id,t.desc)
     }
 
+    // The centre tab encloses a second clickable square in the captured PhonePe tree.
+    // Require a scan label or ID on that branch, never dispatch by coordinates.
+    private fun scanner(targets:List<Target>, matches:List<Match>, clip:Rect, r:Node):String {
+        fun center(b:Rect)=clip.contains(b) && b.bottom>=clip.bottom-clip.height()*0.12f &&
+            b.top>=clip.top+clip.height()*0.75f && b.width()<=clip.width()*0.26f &&
+            kotlin.math.abs(b.centerX()-clip.centerX())<=clip.width()*0.045f
+        val branch=targets.indices.filter { center(targets[it].bounds) }
+        val matched=matches.filter { it.index in branch }
+        BlackBox.add("scanner center="+branch.size+" semantic="+matched.size)
+        val index=matched.map { it.index }.distinct().filter { i ->
+            matched.none { targets[it.index].parent==i }
+        }.singleOrNull() ?: return "Scanner not confirmed"
+        val target=targets[index]
+        val evidence=matched.first { it.index==index }
+        val current=root("com.phonepe.app") ?: return "App changed"
+        try {
+            val n=evidence.evidence
+            if (current.windowId!=r.windowId || bounds(current)!=clip || !freshTarget(target,current) ||
+                edit(target.node) || !n.refresh() || !same(n,current) || sensitive(n) || edit(n) ||
+                !n.isEnabled || !n.isVisibleToUser || bounds(n)!=evidence.bounds || !stillUnder(n,target.node) ||
+                id(n)!=evidence.id || desc(n)!=evidence.desc ||
+                (if(n.childCount==0)n.text?.toString().orEmpty() else label(n))!=evidence.text ||
+                PersonalCatalog.riskyControl("",target.node.text?.toString().orEmpty()) || locked()) return "Scanner changed"
+            val accepted=target.node.performAction(Node.ACTION_CLICK)
+            BlackBox.add("scanner requested="+accepted)
+            return if(accepted)"Action requested" else "Scanner unavailable"
+        } finally { current.recycle() }
+    }
+
     fun run(pkg:String,profile:PersonalCatalog.Profile,action:PersonalCatalog.Action,onMenu:(Set<String>)->Unit):String {
         val music = profile.id=="lastwave" || profile.id=="ytmusic"
         val playAction = if(music) profile.actions.firstOrNull { it.id=="play" } else null
@@ -151,7 +180,7 @@ internal class PersonalActionResolver(private val service:AccessibilityService) 
                     }
                     if(visible && n.isEnabled && PersonalCatalog.matches(action,nodeId,description,text)) {
                         if(clickable && targetIndex!=null)matches.add(Match(targetIndex,Node.obtain(n),b,nodeId,description,text))
-                        else if(profile.id!="phonepe" && targetIndex!=null) {
+                        else if((profile.id!="phonepe" || action.id=="scan") && targetIndex!=null) {
                             val t=targets[targetIndex]
                             if(depth-t.depth<=3 && (compact(t.bounds,b) ||
                                 action.id=="search" && t.bounds.contains(b) && t.bounds.height()<=100f*density && t.bounds.width()<=clip.width()) &&
@@ -165,6 +194,8 @@ internal class PersonalActionResolver(private val service:AccessibilityService) 
                     }
                 } finally { n.recycle() }
             }
+            if (action.id=="scan") return if(pkg=="com.phonepe.app" && profile.id=="phonepe")
+                scanner(targets,matches,clip,r) else "Scanner unavailable"
             if(action.editor && editors.isEmpty())return "Open a composer first"
             if (searchFields.size==1) {
                 val field=searchFields.first()

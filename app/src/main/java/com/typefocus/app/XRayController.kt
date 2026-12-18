@@ -54,7 +54,7 @@ internal class XRayController(
     private var extended=false
     private var emptyNotified=false
     private var theme="auto"
-    private data class Continuation(val action:String,val before:Set<String>,val discoveryUntil:Long,var visibleUntil:Long=0L,var shown:Boolean=false,var attempts:Int=0,var validatedFrom:Long=0L, var firstFrameAt:Long=0L)
+    private data class Continuation(val action:String,val before:Set<String>,val discoveryUntil:Long,var visibleUntil:Long=0L,var shown:Boolean=false,var attempts:Int=0,var firstFrameAt:Long=0L)
     private var startedAt=0L
     private var firstDraw=false
     private var reference=false
@@ -63,6 +63,15 @@ internal class XRayController(
     private var sheetSnapshot = emptyList<Pair<String?, Rect>>()
     private var sheetSince = 0L
     private var manualScrollUntil = 0L
+    private var moving = false
+    private var sheetOnly = false
+    private var slowRetry = false
+    private fun movable() = PersonalFlowPolicy.remappable(continuation?.action)
+    private fun settle() {
+        moving=true
+        manualScrollUntil=SystemClock.uptimeMillis()+115L
+        invalidate(115L)
+    }
     private val fadeOut = Runnable {
         if (active && continuation == null) overlay?.animate()?.alpha(0.12f)?.setDuration(145L)?.start()
     }
@@ -98,6 +107,9 @@ internal class XRayController(
         BlackBox.add("timer "+ms)
     }
     private fun launchMonitor() {
+        moving=false
+        sheetOnly=false
+        slowRetry=false
         retired.clear()
         sheetSnapshot = emptyList()
         sheetSince = 0L
@@ -147,7 +159,7 @@ internal class XRayController(
         return Geometry(bounds(r),screen,viewport,density,manager.defaultDisplay.rotation)
     }
     fun geometryChanged() { if(active) {
-        if(continuation?.visibleUntil?.let { it>0 }==true)stop("flow geometry changed") else invalidate(16L,true)
+        if(movable()) settle() else if(continuation?.visibleUntil?.let { it>0 }==true)stop("flow geometry changed") else invalidate(16L,true)
     } }
     private fun action(n:Node,id:Int)=n.actionList.any { it.id==id }
     private fun editable(n:Node)=n.isEditable || action(n,Node.ACTION_SET_TEXT)
@@ -205,10 +217,11 @@ internal class XRayController(
             } finally { r.recycle() }
             active=true; extended=false; emptyNotified=false; theme=labelTheme; retryUsed=false; dirtySince=0L
             launchMonitor(); startedAt=SystemClock.uptimeMillis(); firstDraw=false; reference=false; allowReassign=true
-            continuation=Continuation(action,before,startedAt+PersonalFlowPolicy.DISCOVERY_MS)
+            val discovery=if(pkg=="com.whatsapp" && action=="attach") 2500L else PersonalFlowPolicy.DISCOVERY_MS
+            continuation=Continuation(action,before,startedAt+discovery)
             events(true)
             displays?.let { it.registerDisplayListener(displayListener,main); displayRegistered=true }
-            arm(PersonalFlowPolicy.DISCOVERY_MS)
+            arm(discovery)
             invalidate(24L)
             Log.i(TAG,"FLOW start "+action)
         } catch(e:RuntimeException) { stop("flow start error "+e.javaClass.simpleName) }
@@ -259,7 +272,7 @@ internal class XRayController(
         if(dirtySince==0L) dirtySince=now
         generation++; drawn=-1L
         if (hide) {
-            if (continuation == null) overlay?.pauseLabels(generation)
+            if (continuation == null || moving) overlay?.pauseLabels(generation)
             else overlay?.setLabels(emptyList(),generation)
         }
         main.removeCallbacks(refresh)
@@ -285,21 +298,13 @@ internal class XRayController(
                         invalidate(95L)
                         return
                     }
-                    val attachmentScroll = flow?.action == "attach" &&
-                        origin in setOf("com.whatsapp","com.openbubbles.messaging") &&
-                        e.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED
                     when {
-                        flow == null || !flow.shown -> invalidate(24L)
-                        !attachmentScroll || e.eventTime <= 0L -> stop("flow manual interaction")
-                        flow.firstFrameAt > 0L && e.eventTime >= flow.firstFrameAt ->
-                            stop("flow manual interaction")
-                        e.eventTime < flow.validatedFrom ->
-                            BlackBox.add("opening scroll covered by latest scan")
-                        else -> {
-                            // Keep the previous targets for strict comparison on the next scan.
-                            BlackBox.add("opening scroll recheck")
-                            invalidate(24L, true)
+                        movable() && e.eventType==AccessibilityEvent.TYPE_VIEW_SCROLLED -> {
+                            if (!moving) BlackBox.add("scroll recheck")
+                            settle()
                         }
+                        flow==null || !flow.shown -> invalidate(24L)
+                        else -> stop("flow manual interaction")
                     }
                 }
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,AccessibilityEvent.TYPE_VIEW_FOCUSED ->
@@ -578,7 +583,7 @@ internal class XRayController(
             it.menuRole!=null && it.menuRole!="!ambiguous" && !it.stamp.editable &&
             it.visible.height()<=dp(if(flow.action=="inbox")150f else 120f) &&
             !PersonalCatalog.riskyControl(it.stamp.id,it.node.contentDescription?.toString().orEmpty()) &&
-            PersonalFlowPolicy.isNew(controlKey(it),flow.before) &&
+            (it.menuRole=="directRow" || PersonalFlowPolicy.isNew(controlKey(it),flow.before)) &&
             (flow.action!="inbox" || it.rowIdentity!=0) }
         val groups=linkedMapOf<Int,MutableList<Candidate>>()
         val parts=hashMapOf<Int,XRayContext.Part>()
@@ -639,7 +644,7 @@ internal class XRayController(
         if(!active) return
         dirtySince=0L
         val scanStartedAt = SystemClock.uptimeMillis()
-        if (continuation == null && scanStartedAt < manualScrollUntil) {
+        if (scanStartedAt < manualScrollUntil) {
             main.postAtTime(refresh, manualScrollUntil)
             return
         }
@@ -662,6 +667,14 @@ internal class XRayController(
                     " longOnly="+result.longOnly+" disabled="+result.disabled+" complete="+result.complete)
                 if(result.protected) { feedback("X-Ray paused on protected input"); return stop("protected input") }
                 if(!result.complete) {
+                    BlackBox.add("incomplete visited="+result.visited+" elapsed="+(SystemClock.uptimeMillis()-scanStartedAt))
+                    if (retryUsed && !slowRetry && origin=="com.whatsapp" && continuation?.action=="attach" &&
+                        !firstDraw && result.visited<MAX_NODES && timerEnd-SystemClock.uptimeMillis()>100L) {
+                        slowRetry=true
+                        BlackBox.add("final attachment scan")
+                        invalidate(55L)
+                        return
+                    }
                     if(!retryUsed) {
                         retryUsed=true
                         Log.i(TAG,"RETRY dense screen after settle")
@@ -673,14 +686,23 @@ internal class XRayController(
                 retryUsed=false
                 val flow=continuation
                 if(flow!=null && expired(flow))return stop("flow timeout")
+                if(flow?.shown==true && !sameSurface) return stop("flow window changed")
+                val tiles=if(flow==null && origin=="com.whatsapp") result.nodes.filter {
+                    PersonalFlowPolicy.attachmentTile(it.stamp.id) && !it.stamp.editable
+                }.distinctBy { it.stamp.id } else emptyList()
+                if(sheetOnly!=tiles.isNotEmpty()) {
+                    sheetOnly=tiles.isNotEmpty()
+                    allowReassign=true
+                    BlackBox.add("attachment tiles="+tiles.size)
+                }
                 val contextual=if(extended || flow!=null) emptyMap<Int,String>() else XRayContext.hidden(result.nodes.map { it.context },density)
                 val omit = essentialOmissions(result.nodes,clip)
-                val eligible=if(flow==null)result.nodes.filterNot { it.index in omit || it.index in contextual || redundant(it,result.nodes) } else {
+                val eligible=if(sheetOnly)tiles else if(flow==null)result.nodes.filterNot { it.index in omit || it.index in contextual || redundant(it,result.nodes) } else {
                     val candidates=flowCandidates(result.nodes,flow)
                     Log.i(TAG,"FLOW DISCOVERY action="+flow.action+" roles="+result.nodes.mapNotNull { it.menuRole }.groupingBy { it }.eachCount()+
                         " before_count="+flow.before.size+" group="+candidates.size)
                     BlackBox.add("group="+candidates.size+" roles="+result.nodes.mapNotNull { it.menuRole }.groupingBy { it }.eachCount())
-                    if (origin=="com.openbubbles.messaging" && flow.action=="attach" && !flow.shown) {
+                    if (origin=="com.openbubbles.messaging" && flow.action=="attach") {
                         // The sheet enters in stages. Only freeze a stable set of complete rows.
                         val rows = candidates.sortedBy { it.visible.top }
                         val snapshot = rows.map { it.menuRole to Rect(it.visible) }
@@ -688,9 +710,13 @@ internal class XRayController(
                         if (snapshot != sheetSnapshot) {
                             sheetSnapshot = snapshot
                             sheetSince = now
+                            if(flow.shown) {
+                                moving=true
+                                BlackBox.add("sheet resizing count="+rows.size)
+                            }
                         }
                         if (rows.size < 3 || now-sheetSince < 145L || now-startedAt < 450L) {
-                            if (now >= flow.discoveryUntil) return stop("attachment sheet unavailable")
+                            if (expired(flow) || flow.shown && rows.isEmpty()) return stop("attachment sheet unavailable")
                             invalidate(65L)
                             return
                         }
@@ -700,7 +726,7 @@ internal class XRayController(
                             " tabSelected="+result.nodes.any { it.stamp.id.endsWith("/direct_tab") && it.node.isSelected })
                     }
                     if(candidates.isEmpty()) {
-                        if(!flow.shown && (flow.attempts<6 || flow.action=="inbox" && origin=="com.instagram.android") && !expired(flow)) {
+                        if((!flow.shown || moving && flow.attempts<4) && (flow.attempts<6 || flow.action=="inbox" && origin=="com.instagram.android") && !expired(flow)) {
                             flow.attempts++; invalidate(65L); return
                         }
                         return stop("flow menu not confirmed")
@@ -789,13 +815,15 @@ internal class XRayController(
                 if(flow!=null) {
                     if(ordered.size!=minOf(eligible.size,capacity) || ordered.size<(if(flow.action=="inbox")1 else 2))
                         return stop("flow incomplete placement")
-                    if(flow.shown && (old.size!=ordered.size || ordered.indices.any { i ->
+                    if(flow.shown && !moving && (old.size!=ordered.size || ordered.indices.any { i ->
                         val c=distinct[ordered[i]]
                         val previous=old[i].candidate
                         previous.menuRole!=c.menuRole || previous.stamp!=c.stamp || previous.bounds!=c.bounds ||
                             previous.node!=c.node || previous.rowIdentity!=c.rowIdentity
                     }))return stop("flow menu changed")
-                    flow.validatedFrom = scanStartedAt
+                    if(moving) BlackBox.add("remapped count="+ordered.size)
+                    moving=false
+                    flow.attempts=0
                     flow.shown=true
                 }
                 val next=ordered.mapIndexedNotNull { index,i ->
@@ -853,6 +881,8 @@ internal class XRayController(
         private val paint=Paint(Paint.ANTI_ALIAS_FLAG)
         init { importantForAccessibility=IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS; isFocusable=false }
         private var rendered=false
+        private var entrance=-1L
+        private var previousLayout=emptyList<Pair<Char,RectF>>()
         fun healthy(count:Int)=isAttachedToWindow && isShown && windowVisibility==View.VISIBLE &&
             width>0 && height>0 && alpha>0f && rendered && labels.size==count && count>0 && getGlobalVisibleRect(Rect())
         private var paused = false
@@ -880,10 +910,15 @@ internal class XRayController(
         fun setLabels(next:List<Pair<Char,RectF>>,v:Long) {
             removeCallbacks(waiting)
             val resume = paused || labels.isEmpty()
+            if (next.isNotEmpty()) {
+                if (previousLayout.isEmpty() || resume && next!=previousLayout)
+                    entrance=if(android.animation.ValueAnimator.areAnimatorsEnabled()) SystemClock.uptimeMillis() else -1L
+                previousLayout=next
+            }
             paused = false
-            if (resume && next.isNotEmpty() && continuation == null) {
+            if (resume && next.isNotEmpty()) {
                 animate().cancel()
-                if (labels.isEmpty()) alpha=0.35f
+                if (labels.isEmpty() && !firstDraw) alpha=0.60f
                 animate().alpha(1f).setDuration(95L).start()
             }
             val unchanged=!resume && labels==next && rendered && isAttachedToWindow
@@ -946,8 +981,19 @@ internal class XRayController(
                 Color.rgb(42,49,56)
             } else if(lightChip) Color.rgb(24,27,31) else Color.WHITE
             val border=ink
-            for((key,screen) in labels) {
+            val elapsed=if(entrance<0L) 400L else SystemClock.uptimeMillis()-entrance
+            if(elapsed<310L && !paused) postInvalidateOnAnimation()
+            for((order,item) in labels.withIndex()) {
+                val (key,screen)=item
                 val rect=RectF(screen).apply { offset(-xy[0].toFloat(),-xy[1].toFloat()) }
+                if(elapsed<310L) {
+                    // A small lift with one soft overshoot. Only the paint moves.
+                    val t=((elapsed-minOf(order*7,49))/260f).coerceIn(0f,1f)-1f
+                    val lift=t*t*(3.45f*t+2.45f)
+                    canvas.save()
+                    canvas.translate(0f,-dp(4f)*lift)
+                    canvas.scale(1f+0.25f*lift,1f+0.25f*lift,rect.centerX(),rect.centerY())
+                }
                 // Opposite-tone outer border preserves contrast over mixed photos.
                 paint.style=Paint.Style.FILL; paint.color=border
                 val radius=if(theme=="app")dp(5f) else dp(3f)
@@ -959,6 +1005,7 @@ internal class XRayController(
                 paint.color=ink; paint.typeface=Typeface.DEFAULT_BOLD
                 paint.textSize=minOf(dp(12.5f),rect.height()*0.84f); paint.textAlign=Paint.Align.CENTER
                 canvas.drawText(key.toString(),rect.centerX(),rect.centerY()-(paint.ascent()+paint.descent())/2,paint)
+                if(elapsed<310L) canvas.restore()
             }
             rendered=true
             if(!paused && active && labels.isNotEmpty() && version==generation) markDrawn(version)
@@ -971,6 +1018,11 @@ internal class XRayController(
             if(expired(flow)) { stop("flow timeout");return false }
             // Modifier-only events from the initiating Fn chord are not a new choice.
             if(KeyEvent.isModifierKey(e.keyCode) || e.scanCode==251 || e.scanCode==56)return false
+            if (drawn!=generation && (moving || firstDraw) && e.hasNoModifiers() &&
+                e.keyCode in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z) {
+                BlackBox.add("ignored during refresh")
+                return true
+            }
             if(!e.hasNoModifiers() || e.keyCode !in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z ||
                 drawn!=generation) { stop("flow dismissed by key");return false }
             val letter=('A'.code+e.keyCode-KeyEvent.KEYCODE_A).toChar()
