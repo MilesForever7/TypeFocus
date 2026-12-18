@@ -107,7 +107,7 @@ internal class XRayController(
         BlackBox.add("timer "+ms)
     }
     private fun launchMonitor() {
-        teaching=0; learned="";lostAt=0;transitioning=false;directKeys=emptySet()
+        storyChecks=0;teaching=0; learned="";lostAt=0;transitioning=false;directKeys=emptySet()
         moving=false
         sheetOnly=false
         slowRetry=false
@@ -202,6 +202,13 @@ internal class XRayController(
             active=true
             launchMonitor(); startedAt=SystemClock.uptimeMillis(); firstDraw=false; reference=false; allowReassign=true
             continuation=null
+            if(origin=="com.instagram.android" && android.os.Build.VERSION.SDK_INT>=33)service.clearCache()
+            if(origin!=service.packageName && origin!="com.phonepe.app" &&
+                prefs.getLong("teach_next",0L)-System.currentTimeMillis() in 1L..60000L &&
+                prefs.getBoolean(PersonalSettings.ENABLED,false)) {
+                prefs.edit().remove("teach_next").apply()
+                teaching=1
+            }
             extended=false; emptyNotified=false; theme=labelTheme; retryUsed=false; dirtySince=0L
             events(true)
             displays?.let { it.registerDisplayListener(displayListener,main); displayRegistered=true }
@@ -219,6 +226,7 @@ internal class XRayController(
             } finally { r.recycle() }
             active=true; extended=false; emptyNotified=false; theme=labelTheme; retryUsed=false; dirtySince=0L
             launchMonitor(); startedAt=SystemClock.uptimeMillis(); firstDraw=false; reference=false; allowReassign=true
+            if(action=="stories" && android.os.Build.VERSION.SDK_INT>=33)service.clearCache()
             val discovery=if(pkg=="com.whatsapp" && action=="attach") 2500L else PersonalFlowPolicy.DISCOVERY_MS
             initiator=trigger
             continuation=Continuation(action,before,startedAt+discovery)
@@ -260,7 +268,7 @@ internal class XRayController(
     private fun renew(resetAlpha:Boolean=true) {
         if (continuation != null) return
         val prefs = service.getSharedPreferences(FocusService.PREFS,0)
-        val seconds = prefs.getString("manual_idle_seconds","8")?.toLongOrNull()?.coerceIn(5L,15L) ?: 8L
+        val seconds = if(teaching!=0 || reference) 30L else prefs.getString("manual_idle_seconds","8")?.toLongOrNull()?.coerceIn(5L,15L) ?: 8L
         main.removeCallbacks(fadeOut)
         if (resetAlpha) {
             overlay?.animate()?.cancel()
@@ -450,6 +458,7 @@ internal class XRayController(
     private var learned=""
     private var learnKey=' '
     private var directKeys=emptySet<Char>()
+    private var storyChecks=0
     private var lostAt=0L
     private var transitioning=false
     private var initiator=""
@@ -470,6 +479,26 @@ internal class XRayController(
         return KeyDictionary.token(listOf(origin,c.stamp.clazz,c.stamp.id,desc,shortText)+
             c.context.path.dropLast(1).map { it.id }.filter { it.isNotBlank() }.takeLast(2))
     }
+    private fun listRows(nodes:List<Candidate>,clip:Rect):List<Candidate> {
+        if(origin=="com.phonepe.app")return emptyList()
+        val dm=origin=="com.instagram.android" && nodes.any { it.stamp.id.endsWith("/direct_tab") && it.node.isSelected }
+        val groups=nodes.filter { c ->
+            val b=c.visible
+            !c.stamp.editable && c.bounds==b && b.width()>=clip.width()*0.72f &&
+            b.height() in dp(36f).toInt()..dp(148f).toInt() &&
+            when(origin) {
+                "com.whatsapp" -> c.stamp.id.endsWith("/contact_row_container") || c.stamp.id.endsWith("/contact_row")
+                "com.instagram.android" -> dm && c.stamp.id.isBlank() && nodes.any { child ->
+                    child.parentIndex==c.index && b.contains(child.visible) &&
+                    child.visible.centerX()<b.left+b.width()*0.23f && child.visible.height()>=b.height()*0.5f
+                }
+                "com.android.settings" -> !c.stamp.id.contains("search")
+                else -> c.context.path.dropLast(1).any { it.collection || PersonalFlowPolicy.conversationScope(it.id,false) }
+            }
+        }.groupBy { it.parentIndex }.values.filter { it.size>=2 }
+        val rows=groups.singleOrNull()?.sortedBy { it.visible.top }.orEmpty()
+        return if(rows.zipWithNext().all { (a,b)->a.visible.bottom<=b.visible.top })rows else emptyList()
+    }
     private fun dictionary(nodes:List<Candidate>,clip:Rect):Map<Char,Candidate> {
         if(!KeyDictionary.enabled(prefs,origin) || !prefs.getBoolean(PersonalSettings.ENABLED,false) ||
             origin=="com.phonepe.app")return emptyMap()
@@ -484,13 +513,7 @@ internal class XRayController(
                 pool.singleOrNull { signatures[it.index]==value.substringBefore(':') }?.let { result[key]=it }
         }
         val unavailable=used+saved.keys
-        val groups=pool.filter { c ->
-            c.bounds==c.visible && c.visible.width()>=clip.width()*0.72f &&
-            c.visible.height() in dp(36f).toInt()..dp(148f).toInt() &&
-            c.context.path.dropLast(1).any { it.collection || PersonalFlowPolicy.conversationScope(it.id,false) } &&
-            !c.stamp.editable
-        }.groupBy { it.parentIndex }.values.filter { it.size>=2 }
-        val rows=groups.singleOrNull()?.sortedBy { it.visible.top }.orEmpty()
+        val rows=listRows(pool,clip)
         if(rows.zipWithNext().all { (a,b)->a.visible.bottom<=b.visible.top }) {
             rows.take(KeyDictionary.ROW.length).forEachIndexed { i,c ->
                 val key=KeyDictionary.rowKey(i,unavailable)
@@ -551,7 +574,7 @@ internal class XRayController(
     private fun teach(e:KeyEvent):Boolean {
         if(e.keyCode==KeyEvent.KEYCODE_ESCAPE || e.keyCode==KeyEvent.KEYCODE_BACK) {stop("cancel teach");return true}
         if(KeyEvent.isModifierKey(e.keyCode))return false
-        if(!e.hasNoModifiers() || e.keyCode !in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z) {stop("cancel teach");return true}
+        if(e.isCtrlPressed || e.isMetaPressed || e.keyCode !in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z) {stop("cancel teach");return true}
         val k=('A'.code+e.keyCode-KeyEvent.KEYCODE_A).toChar()
         renew()
         when(teaching) {
@@ -561,13 +584,13 @@ internal class XRayController(
                 if(sig==null || targets.count { signature(it.candidate)==sig }!=1) {
                     feedback("Choose a unique named control");return true
                 }
-                learned=sig;teaching=2;feedback("Press the new letter without Fn")
+                learned=sig;teaching=2;overlay?.invalidate();feedback("Press the new letter without Fn")
             }
             2->{
                 if(k in KeyDictionary.blocked(prefs,origin) || k in KeyDictionary.saved(prefs,origin)) {
                     feedback("Key already used. Try another");return true
                 }
-                learnKey=k;teaching=3;feedback("F Finish   M Menu   A Attachments   L List")
+                learnKey=k;teaching=3;overlay?.invalidate();feedback("F Finish   M Menu   A Attachments   L List")
             }
             3->{
                 val mode=mapOf('F' to "finish",'M' to "menu",'A' to "attach",'L' to "choices")[k] ?: return true
@@ -575,6 +598,7 @@ internal class XRayController(
                 KeyDictionary.saved(prefs,origin).filterValues { it.substringBefore(':')==learned }.keys.forEach {
                     edit.remove(KeyDictionary.base(origin)+it)
                 }
+                edit.putStringSet(KeyDictionary.ENABLE,prefs.getStringSet(KeyDictionary.ENABLE,emptySet()).orEmpty()+origin)
                 edit.putString(KeyDictionary.base(origin)+learnKey,learned+":"+mode).apply()
                 feedback("Saved Fn + "+learnKey);stop("taught")
             }
@@ -802,6 +826,13 @@ internal class XRayController(
             !PersonalCatalog.riskyControl(it.stamp.id,it.node.contentDescription?.toString().orEmpty()) &&
             (it.menuRole=="directRow" || PersonalFlowPolicy.isNew(controlKey(it),flow.before)) &&
             (flow.action!="inbox" || it.rowIdentity!=0) }
+        if(origin=="com.openbubbles.messaging" && flow.action=="attach") {
+            val sheets=pool.filter { it.visible.width()>=service.resources.displayMetrics.widthPixels*0.70f }
+                .groupBy { it.parentIndex }.values.map { group ->group.sortedBy { it.visible.top } }
+                .filter { rows-> rows.size>=3 && rows.distinctBy { it.menuRole }.size==rows.size &&
+                    rows.zipWithNext().all { (a,b)->a.visible.bottom<=b.visible.top+dp(2f) } }
+            sheets.singleOrNull()?.let { return it }
+        }
         val groups=linkedMapOf<Int,MutableList<Candidate>>()
         val parts=hashMapOf<Int,XRayContext.Part>()
         for(c in pool) for(part in c.context.path.dropLast(1)) {
@@ -829,7 +860,7 @@ internal class XRayController(
             if(rootGroup && flow.action!="inbox") {
                 val union=Rect(distinct.first().visible)
                 distinct.drop(1).forEach { union.union(it.visible) }
-                if(union.height()>part.box.height*0.80f)return@mapNotNull null
+                if(origin!="com.openbubbles.messaging" && union.height()>part.box.height*0.80f)return@mapNotNull null
             }
             Triple(part,distinct,distinct.size)
         }
@@ -921,7 +952,16 @@ internal class XRayController(
                 }
                 val contextual=if(extended || flow!=null) emptyMap<Int,String>() else XRayContext.hidden(result.nodes.map { it.context },density)
                 val omit = essentialOmissions(result.nodes,clip)
-                val eligible=if(sheetOnly)tiles else if(flow==null)result.nodes.filterNot { it.index in omit || it.index in contextual || redundant(it,result.nodes) } else {
+                val list=if(flow==null && !sheetOnly)listRows(result.nodes,clip) else emptyList()
+                val slots=list.take(KeyDictionary.ROW.length).mapIndexed { i,c->c.index to KeyDictionary.ROW[i] }.toMap()
+                val eligible=if(sheetOnly)tiles else if(flow==null)result.nodes.filter { c ->
+                    c.index in slots || !(
+                        !extended && list.isNotEmpty() && (c.ancestors.any { it in slots } ||
+                            list.any { it.visible.contains(c.visible) && it.index!=c.index } ||
+                            c.stamp.id.endsWith("/contact_selector") ||
+                            c.stamp.id.endsWith("/contact_row_container") && c.visible.height()<dp(36f)) ||
+                        c.index in omit || c.index in contextual || redundant(c,result.nodes))
+                } else {
                     val candidates=flowCandidates(result.nodes,flow)
                     Log.i(TAG,"FLOW DISCOVERY action="+flow.action+" roles="+result.nodes.mapNotNull { it.menuRole }.groupingBy { it }.eachCount()+
                         " before_count="+flow.before.size+" group="+candidates.size)
@@ -940,7 +980,7 @@ internal class XRayController(
                             }
                         }
                         if (rows.size < 3 || now-sheetSince < 32L) {
-                            if (expired(flow) || flow.shown && (rows.isEmpty() || rows.size<3 && flow.attempts++>=5)) return stop("attachment sheet unavailable")
+                            if (expired(flow) || flow.shown && rows.size<3 && flow.attempts++>=8) return stop("attachment sheet unavailable")
                             invalidate(32L)
                             return
                         }
@@ -950,8 +990,10 @@ internal class XRayController(
                             " tabSelected="+result.nodes.any { it.stamp.id.endsWith("/direct_tab") && it.node.isSelected })
                     }
                     if(candidates.isEmpty()) {
-                        if((!flow.shown || moving && flow.attempts<4) && (flow.attempts<6 || flow.action=="inbox" && origin=="com.instagram.android") && !expired(flow)) {
-                            flow.attempts++; invalidate(32L); return
+                        if((!flow.shown || moving && flow.attempts<4) && (flow.attempts<6 || flow.action in setOf("stories","inbox") && origin=="com.instagram.android") && !expired(flow)) {
+                            flow.attempts++
+                            if(flow.action=="stories" && flow.attempts in setOf(3,7) && android.os.Build.VERSION.SDK_INT>=33)service.clearCache()
+                            invalidate(if(flow.action=="stories")90L else 32L); return
                         }
                         return stop("flow menu not confirmed")
                     }
@@ -968,7 +1010,7 @@ internal class XRayController(
             }
             val priorityBindings=if(flow==null)dictionary(result.nodes,clip) else emptyMap()
             val sorted=eligible.sortedWith(compareBy<Candidate>(
-                    { if(it in priorityBindings.values)0 else 1 },
+                    { if(it.index in slots || it in priorityBindings.values)0 else 1 },
                     { role(it) },{ it.visible.top },{ it.visible.left },{-it.depth},{area(it.visible)}))
                 val capacity=XRayPolicy.CAPACITY
                 if(contextual.isNotEmpty()) Log.i(TAG,"CONTEXT omitted="+contextual.size+" groups="+
@@ -979,7 +1021,12 @@ internal class XRayController(
                 for(c in sorted) {
                     if(distinct.size==capacity) break
                     if(distinct.any { duplicate(c,it) }) continue
-                    val p=chip(c,positions,clip,obstacles) ?: if(flow!=null && c.visible.width()>=dp(28f) && c.visible.height()>=dp(25f)) {
+                    val aligned=if(c.index in slots || flow?.action=="inbox") {
+                        val right=c.visible.right-dp(10f)
+                        val y=c.visible.exactCenterY()
+                        RectF(right-dp(16f),y-dp(8f),right,y+dp(8f)).takeIf { rect -> positions.none { RectF.intersects(it,rect) } }
+                    } else null
+                    val p=aligned ?: chip(c,positions,clip,obstacles) ?: if(flow!=null && c.visible.width()>=dp(28f) && c.visible.height()>=dp(25f)) {
                         // Large verified row: anchor the badge inside its far edge, never in the background.
                         val side=dp(16f)
                         val fallback=RectF(c.visible.right-dp(3f)-side,c.visible.top+dp(3f),
@@ -1037,7 +1084,9 @@ internal class XRayController(
                     }
                     directKeys=fixed.filterNotNull().toSet()
                     retired.removeAll(directKeys)
-                    val assigned = XRayPolicy.keysWithPreferences(fixed,prior.mapIndexed { j,k -> k ?: preferred[j] })
+                    val position=ordered.mapIndexed { j,i -> fixed[j] ?: slots[distinct[i].index]?.takeUnless { it in directKeys } }
+                    retired.removeAll(position.filterNotNull().toSet())
+                    val assigned = XRayPolicy.keysWithPreferences(position,prior.mapIndexed { j,k -> k ?: preferred[j] })
                     val available = ('A'..'Z').filter { it !in retired && it !in assigned }.iterator()
                     assigned.map { key ->
                         when {
@@ -1054,7 +1103,10 @@ internal class XRayController(
                             else c.menuRole!=null && c.menuRole==o.menuRole && flow.action!="choosePlay"
                         }?.key
                     }
-                    XRayPolicy.keysWithPreferences(previous,List(previous.size){null})
+                    val positional=flow.action=="inbox" || flow.action=="choices" &&
+                        ordered.all { distinct[it].visible.width()>=clip.width()*0.72f }
+                    if(positional)XRayPolicy.keysWithPreferences(ordered.indices.map { KeyDictionary.ROW.getOrNull(it) },previous)
+                    else XRayPolicy.keysWithPreferences(previous,List(previous.size){null})
                 }
                 allowReassign=false
                 if(flow!=null) {
@@ -1088,6 +1140,14 @@ internal class XRayController(
                     return
                 }
                 emptyNotified=false
+                if(flow==null && origin=="com.instagram.android" && storyChecks<3 &&
+                    result.nodes.any { it.stamp.id.endsWith("/feed_tab") && it.node.isSelected } &&
+                    result.nodes.none { storyTile(it) } && android.os.Build.VERSION.SDK_INT>=33) {
+                    storyChecks++
+                    service.clearCache()
+                    main.removeCallbacks(refresh)
+                    main.postDelayed(refresh,180L*storyChecks)
+                }
                 val view=overlay ?: attachOverlay()
                 val assignment=targets.joinToString { it.key.toString()+"="+it.candidate.index }
                 if(assignment!=lastAssignment) { BlackBox.add("assigned "+assignment); lastAssignment=assignment }
@@ -1253,6 +1313,19 @@ internal class XRayController(
                 if(key in directKeys) canvas.drawCircle(rect.right-dp(1.2f),rect.bottom-dp(1.2f),dp(1.45f),paint)
                 if(elapsed<310L) canvas.restore()
             }
+            if(teaching!=0) {
+                val prompt=when(teaching) {
+                    1->"Teach  ·  Choose a badge"
+                    2->"Teach  ·  Press a new letter"
+                    else->"F Finish   M Menu   A Attach   L List"
+                }
+                paint.style=Paint.Style.FILL;paint.textSize=dp(13f);paint.textAlign=Paint.Align.CENTER
+                val w=paint.measureText(prompt)/2+dp(12f)
+                paint.color=Color.rgb(25,45,43)
+                canvas.drawRoundRect(width/2f-w,dp(4f),width/2f+w,dp(32f),dp(12f),dp(12f),paint)
+                paint.color=Color.WHITE
+                canvas.drawText(prompt,width/2f,dp(23f),paint)
+            }
             rendered=true
             if(!paused && active && labels.isNotEmpty() && version==generation) markDrawn(version)
         }
@@ -1321,9 +1394,9 @@ internal class XRayController(
             } catch(_:RuntimeException) { stop("flow click error");return false }
         }
         if(teaching!=0)return teach(e)
-        if(reference && e.keyCode==KeyEvent.KEYCODE_T && e.hasNoModifiers()) {
-            if(!KeyDictionary.enabled(prefs,origin) || origin=="com.phonepe.app" || !prefs.getBoolean(PersonalSettings.ENABLED,false)) {
-                feedback("Enable this app in App profiles → Dictionary");return true
+        if(reference && e.keyCode==KeyEvent.KEYCODE_T && !e.isCtrlPressed && !e.isMetaPressed) {
+            if(origin=="com.phonepe.app" || !prefs.getBoolean(PersonalSettings.ENABLED,false)) {
+                feedback(if(origin=="com.phonepe.app")"PhonePe uses built-in shortcuts" else "Enable Personal shortcuts in App profiles");return true
             }
             teaching=1;reference=false;renew();overlay?.invalidate();feedback("Choose a badge to teach");return true
         }
@@ -1332,8 +1405,8 @@ internal class XRayController(
             stop("modified letter"); return false
         }
         if(e.keyCode==KeyEvent.KEYCODE_SPACE && e.hasNoModifiers()) {
-            renew()
             reference=!reference
+            renew()
             if(reference)drawn=-1L
             overlay?.invalidate()
             return true

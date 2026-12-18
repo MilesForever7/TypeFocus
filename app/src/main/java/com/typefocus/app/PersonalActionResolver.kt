@@ -233,7 +233,13 @@ internal class PersonalActionResolver(private val service:AccessibilityService) 
                     val near=Rect(editor).apply { inset(-(120f*density).toInt(),-(100f*density).toInt()) }
                     Rect.intersects(near,t.bounds)
                 }
-                closeToEditor && (native || m.index !in hasActionChild)
+                val onceOK=action.id!="once" || (pkg=="com.whatsapp" && native && !edit(t.node) &&
+                    t.bounds.width()<=100*density && t.bounds.height()<=100*density &&
+                    t.bounds.centerY()>clip.top+clip.height()/2 && editors.any { e ->
+                        kotlin.math.abs(e.centerY()-t.bounds.centerY())<48*density &&
+                        kotlin.math.abs(e.right-t.bounds.centerX())<110*density
+                    })
+                onceOK && closeToEditor && (native || m.index !in hasActionChild)
             }
             BlackBox.add("visited=$visited targets="+targets.size+" matches="+matches.size+" usable="+usable.map { it.index }.distinct().size)
             val preferred = when {

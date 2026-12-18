@@ -67,6 +67,13 @@ class MainActivity : Activity() {
     private fun profileForPage(target:String)=PersonalCatalog.profiles.firstOrNull { target=="profile:"+it.id }
     private fun profilePalette(app:PersonalCatalog.Profile)=Palette(hex(app.bg),hex(app.fg),hex(app.fg),
         hex(app.surface),hex(app.surface),hex(app.accent),hex(app.fg),hex(app.bg))
+    private val offsets=mutableMapOf<String,Int>()
+    private val history=mutableListOf<String>()
+    private fun navigateBack() {
+        if(history.isNotEmpty())show(history.removeAt(history.lastIndex),true)
+        else if(page!="home")show(backPage(),true)
+        else finish()
+    }
     private fun backPage()=when {
         page.startsWith("profile:")->"profiles"
         page=="shortcuts" || page=="profiles" || page=="xray"->"home"
@@ -84,6 +91,8 @@ class MainActivity : Activity() {
         dark=when(prefs.getString(ShortcutConfig.THEME,"system")) { "dark"->true; "light"->false; else -> resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES }
         setTheme(if(dark) R.style.TypeFocusDark else R.style.TypeFocusLight)
         super.onCreate(savedInstanceState); BlackBox.init(this)
+        if(android.os.Build.VERSION.SDK_INT>=33)
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT) { navigateBack() }
         p=palette()
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         window.setDecorFitsSystemWindows(false)
@@ -113,7 +122,7 @@ class MainActivity : Activity() {
         return super.dispatchKeyEvent(event)
     }
     @Deprecated("Legacy back handling for native Views")
-    override fun onBackPressed() { if(page!="home") show(backPage()) else super.onBackPressed() }
+    override fun onBackPressed() { navigateBack() }
     private fun shape(color:Int,radius:Int=18,stroke:Int?=null):GradientDrawable=GradientDrawable().apply { setColor(color); cornerRadius=dp(radius).toFloat(); if(stroke!=null)setStroke(dp(1),stroke) }
     private fun ripple(color:Int,radius:Int=16):RippleDrawable=RippleDrawable(ColorStateList.valueOf(if(dark) 0x33FFFFFF else 0x22191713),shape(color,radius),null)
     private fun column()=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
@@ -168,7 +177,13 @@ class MainActivity : Activity() {
         }
         r.addView(sw,LinearLayout.LayoutParams(-2,-2)); labels.setOnClickListener { sw.isChecked=!sw.isChecked }; add(parent,r)
     }
-    private fun show(target:String) {
+    private fun show(target:String,returning:Boolean=false) {
+        if(::scroll.isInitialized) {
+            offsets[page]=scroll.scrollY
+            if(!returning && page!=target)history.add(page)
+        }
+        if(target=="home") history.clear()
+        val previous=offsets[target] ?: 0
         XRayKeyProbe.disarm("page changed")
         ShortcutRecorder.clear(); page=target
         p=profileForPage(target)?.let { profilePalette(it) } ?: palette()
@@ -205,6 +220,12 @@ class MainActivity : Activity() {
             else->if(profile!=null) profilePage(profile) else home()
         }
         content.requestFocus(); refreshLive(); updateRecorderVisibility()
+        if(previous>0)pageScroll.addOnLayoutChangeListener(object:View.OnLayoutChangeListener {
+            override fun onLayoutChange(v:View,l:Int,t:Int,r:Int,b:Int,ol:Int,ot:Int,oright:Int,ob:Int) {
+                v.removeOnLayoutChangeListener(this)
+                v.scrollTo(0,previous)
+            }
+        })
     }
     private fun header(title:String,home:Boolean=false) {
         val r=row()
@@ -212,7 +233,7 @@ class MainActivity : Activity() {
             val image=ImageView(this).apply { setImageResource(R.drawable.typefocus_mark); contentDescription=null }
             r.addView(image,LinearLayout.LayoutParams(dp(40),dp(40)).apply { marginEnd=dp(10) })
         } else {
-            val back=navIcon(R.drawable.tf_back,p.fg).apply { setPadding(dp(10),dp(10),dp(10),dp(10)); background=ripple(p.surface,12); importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_YES; contentDescription="Back"; isFocusable=true; setOnClickListener { show(backPage()) } }
+            val back=navIcon(R.drawable.tf_back,p.fg).apply { setPadding(dp(10),dp(10),dp(10),dp(10)); background=ripple(p.surface,12); importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_YES; contentDescription="Back"; isFocusable=true; setOnClickListener { navigateBack() } }
             r.addView(back,LinearLayout.LayoutParams(dp(44),dp(44)).apply { marginEnd=dp(12) })
         }
         r.addView(text(title,if(home)26f else 24f,true),LinearLayout.LayoutParams(0,-2,1f)); add(content,r,0,4)
@@ -259,7 +280,7 @@ class MainActivity : Activity() {
         navigation(content,"Excluded apps") { show("excluded") }
         navigation(content,"Focus activity") { show("activity") }
         navigation(content,"Privacy & diagnostics") { show("diagnostics") }
-        caption(content,"Less tapping. More typing.  |  v0.8.0 · Black Box",18).gravity=Gravity.CENTER
+        caption(content,"Less tapping. More typing.  |  v0.8.1 · Black Box",18).gravity=Gravity.CENTER
     }
     private data class LaunchApp(val name:String,val pkg:String)
     private fun launchApps():List<LaunchApp> {
@@ -297,6 +318,15 @@ class MainActivity : Activity() {
         toggle(content,"Clear shortcut modifiers","Ask the active editor to release shortcut modifiers on Android 13 and later.",prefs.getBoolean("clear_modifiers",true)) {
             prefs.edit().putBoolean("clear_modifiers",it).apply()
         }
+        button(content,"Teach next X-Ray",false) {
+            if(!prefs.getBoolean(PersonalSettings.ENABLED,false) || !prefs.getBoolean(FocusService.XRAY_ENABLED,false)) {
+                Toast.makeText(this,"Enable Personal shortcuts and X-Ray first",Toast.LENGTH_LONG).show()
+            } else {
+                prefs.edit().putLong("teach_next",System.currentTimeMillis()+60000L).apply()
+                Toast.makeText(this,"Open the target app and press Alt + Fn within a minute",Toast.LENGTH_LONG).show()
+            }
+        }
+        caption(content,"Teach from any supported app. Press Alt + Fn, release, then Space and T. Pick a badge, a new key and its behaviour.")
         section("Your applications")
         val installed=launchApps().map { it.pkg }.toSet()
         for(pair in PersonalCatalog.profiles.chunked(2)) {

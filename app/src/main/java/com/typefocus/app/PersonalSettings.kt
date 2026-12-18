@@ -32,6 +32,14 @@ internal object PersonalSettings {
         edit.apply()
     }
     fun migrate(prefs:SharedPreferences) {
+        if(!prefs.getBoolean("once_migration",false)) {
+            val app=PersonalCatalog.profiles.single { it.id=="whatsapp" }
+            val a=app.actions.single { it.id=="once" }
+            val edit=prefs.edit()
+            if(conflict(prefs,app,a,'O') || prefs.contains(KeyDictionary.base("com.whatsapp")+'O'))
+                edit.putBoolean(path(app,a,"on"),false)
+            edit.putBoolean("once_migration",true).apply()
+        }
         if (!prefs.getBoolean("scan_migrated_076",false)) {
             val p=PersonalCatalog.profiles.single { it.id=="phonepe" }
             val search=p.actions.single { it.id=="search" }

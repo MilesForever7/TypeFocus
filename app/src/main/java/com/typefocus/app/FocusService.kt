@@ -76,7 +76,7 @@ class FocusService : AccessibilityService() {
         connected = true
         updateInputMethodFlag()
         prefs.edit().putLong(CONNECTION_CHANGED,SystemClock.elapsedRealtime()).apply()
-        Log.i(TAG,"Service connected; v0.8.0 Black Box; configurable key filtering requested")
+        Log.i(TAG,"Service connected; v0.8.1 Black Box; configurable key filtering requested")
     }
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig); xray.geometryChanged()
@@ -118,6 +118,10 @@ class FocusService : AccessibilityService() {
         } catch(_: RuntimeException) { /* feedback is optional */ }
     }
     // Only run on a claimed shortcut. Pass real modifier key-up events through.
+    private var releaseDevice=-1
+    private var releasePackage=""
+    private var releaseUntil=0L
+    private var sequence=0L
     private fun claimShortcut(e:KeyEvent, knownPackage:String?=null) {
         consumed.consume(e)
         if(Build.VERSION.SDK_INT<33 || !prefs.getBoolean("clear_modifiers",true)) return
@@ -128,12 +132,35 @@ class FocusService : AccessibilityService() {
             if(mask==0) return
             val method=inputMethod as? SmartInputMethod ?: return
             val pkg=knownPackage ?: activePackage() ?: return
-            if(allowed(pkg)) method.clearShortcutModifiers(pkg,mask)
+            if(allowed(pkg)) {
+                method.clearShortcutModifiers(pkg,mask)
+                if(e.isAltPressed) {
+                    releaseDevice=e.deviceId
+                    releasePackage=pkg
+                    releaseUntil=SystemClock.uptimeMillis()+1800L
+                }
+            }
         } catch(_:RuntimeException) {
             Log.i(TAG,"Shortcut modifier cleanup unavailable")
         }
     }
     override fun onKeyEvent(event: KeyEvent): Boolean {
+        if(event.action==KeyEvent.ACTION_DOWN && event.repeatCount==0) {
+            sequence++
+            if(!KeyEvent.isModifierKey(event.keyCode) || event.isAltPressed)releaseDevice=-1
+        }
+        if(Build.VERSION.SDK_INT>=33 && releaseDevice==event.deviceId &&
+            event.action==KeyEvent.ACTION_UP && event.keyCode in setOf(KeyEvent.KEYCODE_ALT_LEFT,KeyEvent.KEYCODE_ALT_RIGHT)) {
+            releaseDevice=-1
+            val token=sequence
+            val pkg=releasePackage
+            if(SystemClock.uptimeMillis()<releaseUntil)main.postDelayed({
+                if(token==sequence && prefs.getBoolean("clear_modifiers",true) && allowed(pkg))
+                    try { (inputMethod as? SmartInputMethod)?.clearShortcutModifiers(pkg,
+                        KeyEvent.META_ALT_ON or KeyEvent.META_ALT_LEFT_ON or KeyEvent.META_ALT_RIGHT_ON) }
+                    catch(_:RuntimeException) {}
+            },24L)
+        }
         consumed.continuation(event)?.let { return it }
         // Explicit, time-limited diagnostic in our own visible activity only.
         if(XRayKeyProbe.handle(event) { activePackage()==packageName }) {
