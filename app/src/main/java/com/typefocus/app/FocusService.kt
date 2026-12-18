@@ -46,7 +46,7 @@ class FocusService : AccessibilityService() {
     private fun updateInputMethodFlag() {
         if(Build.VERSION.SDK_INT<33) return
         val info=serviceInfo ?: return
-        val wanted=if(prefs.getBoolean(SMART_SEND,false)) info.flags or AccessibilityServiceInfo.FLAG_INPUT_METHOD_EDITOR
+        val wanted=if(prefs.getBoolean(SMART_SEND,false) || prefs.getBoolean("clear_modifiers",true)) info.flags or AccessibilityServiceInfo.FLAG_INPUT_METHOD_EDITOR
             else info.flags and AccessibilityServiceInfo.FLAG_INPUT_METHOD_EDITOR.inv()
         if(info.flags!=wanted) { info.flags=wanted; serviceInfo=info }
     }
@@ -61,7 +61,7 @@ class FocusService : AccessibilityService() {
     private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _,key ->
         if(key == ShortcutConfig.KEY || key == ShortcutConfig.MODS) cachedChord=ShortcutConfig.get(prefs)
         if(key == CONSUME || key == ShortcutConfig.EXCLUDED || key == ShortcutConfig.KEY || key == ShortcutConfig.MODS || key == SMART_SEND || key == ShortcutConfig.SEND_KEY || key == ShortcutConfig.SEND_MODS) onInterrupt()
-        if(key == SMART_SEND) updateInputMethodFlag()
+        if(key == SMART_SEND || key=="clear_modifiers") updateInputMethodFlag()
         if(key == XRAY_ENABLED || key == XRAY_THEME || key==PersonalSettings.ENABLED || key?.startsWith(PersonalSettings.PREFIX)==true) xray.stop("preference changed")
     }
     override fun onServiceConnected() {
@@ -76,7 +76,7 @@ class FocusService : AccessibilityService() {
         connected = true
         updateInputMethodFlag()
         prefs.edit().putLong(CONNECTION_CHANGED,SystemClock.elapsedRealtime()).apply()
-        Log.i(TAG,"Service connected; v0.7.6 Black Box; configurable key filtering requested")
+        Log.i(TAG,"Service connected; v0.8.0 Black Box; configurable key filtering requested")
     }
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig); xray.geometryChanged()
@@ -117,6 +117,22 @@ class FocusService : AccessibilityService() {
                 if(v.hasAmplitudeControl()) (if(mode=="standard") 180 else 100) else VibrationEffect.DEFAULT_AMPLITUDE))
         } catch(_: RuntimeException) { /* feedback is optional */ }
     }
+    // Only run on a claimed shortcut. Pass real modifier key-up events through.
+    private fun claimShortcut(e:KeyEvent, knownPackage:String?=null) {
+        consumed.consume(e)
+        if(Build.VERSION.SDK_INT<33 || !prefs.getBoolean("clear_modifiers",true)) return
+        try {
+            val mask=e.metaState and (KeyEvent.META_ALT_ON or KeyEvent.META_SHIFT_ON or
+                KeyEvent.META_CTRL_ON or KeyEvent.META_META_ON or KeyEvent.META_SYM_ON or
+                KeyEvent.META_FUNCTION_ON)
+            if(mask==0) return
+            val method=inputMethod as? SmartInputMethod ?: return
+            val pkg=knownPackage ?: activePackage() ?: return
+            if(allowed(pkg)) method.clearShortcutModifiers(pkg,mask)
+        } catch(_:RuntimeException) {
+            Log.i(TAG,"Shortcut modifier cleanup unavailable")
+        }
+    }
     override fun onKeyEvent(event: KeyEvent): Boolean {
         consumed.continuation(event)?.let { return it }
         // Explicit, time-limited diagnostic in our own visible activity only.
@@ -145,10 +161,10 @@ class FocusService : AccessibilityService() {
         else if(down && prefs.getBoolean(XRAY_ENABLED,false) &&
             XRayPolicy.trigger(event.scanCode,event.keyCode,event.isAltPressed,event.isShiftPressed,event.isMetaPressed) &&
             event.device?.isExternal==false) {
+            claimShortcut(event)
             val wasActive=xray.active
             onInterrupt()
             if(!wasActive) xray.start(prefs.getStringSet(ShortcutConfig.EXCLUDED,emptySet()).orEmpty(),prefs.getString(XRAY_THEME,"app") ?: "app")
-            consumed.consume(event)
             return true
         } else if(down) {
             if(prefs.getBoolean(PersonalSettings.ENABLED,false) &&
@@ -156,13 +172,21 @@ class FocusService : AccessibilityService() {
                 event.device?.let { !it.isExternal && it.name=="TitanKey" }==true) {
                 val pkg=activePackage()
                 val profile=PersonalSettings.profile(prefs,pkg)
+                val directKey=('A'.code+event.keyCode-KeyEvent.KEYCODE_A).toChar()
+                if(pkg!=null && allowed(pkg) && directKey !in KeyDictionary.blocked(prefs,pkg) &&
+                    xray.direct(pkg,directKey,prefs.getStringSet(ShortcutConfig.EXCLUDED,emptySet()).orEmpty(),
+                        prefs.getString(XRAY_THEME,"app") ?: "app")) {
+                    claimShortcut(event,pkg)
+                    return true
+                }
                 if(pkg!=null && profile!=null && allowed(pkg)) {
                     val action=PersonalSettings.action(prefs,profile,event)
                     if(action!=null) {
                         val letter=('A'.code+event.keyCode-KeyEvent.KEYCODE_A).toChar()
                         if(!PersonalFlowPolicy.allowFn(true,true,letter,true,false))return false
                         Log.i("TypeFocusPersonal","Fn chord "+letter+" code="+event.keyCode+" meta=0x"+Integer.toHexString(event.metaState))
-                        consumed.consume(event)
+                        claimShortcut(event,pkg)
+                        if(xray.sameFlow(pkg,action.id)) { xray.stop("dismissed");return true }
                         onInterrupt()
                         BlackBox.begin(profile.id,action.id)
                         val result=try {
@@ -173,8 +197,8 @@ class FocusService : AccessibilityService() {
                                 if (xray.active) "Action requested" else "Stories unavailable"
                             } else {
                                 personal.run(pkg,profile,action) { before ->
-                                    val next=if(action.id=="play") "choosePlay" else action.id
-                                    xray.startContinuation(pkg,next,before,blocked,style)
+                                    val next=if(action.id=="play") "choosePlay" else PersonalFlowPolicy.continuation(action.id,profile.id)
+                                    xray.startContinuation(pkg,next,before,blocked,style,action.id)
                                 }
                             }
                         } catch(e:RuntimeException) {
@@ -193,6 +217,7 @@ class FocusService : AccessibilityService() {
                                 BlackBox.flag("no overlay session")
                             Log.i("TypeFocusPersonal",profile.id+" "+action.id+" "+result)
                         if(result=="Action requested") {
+                            if(action.id=="play")xray.observe(pkg,"play")
                             vibrate()
                             if(profile.id!="phonepe" && (action.id=="search" ||
                                 action.id=="new" && profile.id in setOf("whatsapp","openbubbles")))inputContinuation.start(pkg,action.id)
@@ -212,7 +237,7 @@ class FocusService : AccessibilityService() {
                 event.hasModifiers(KeyEvent.META_CTRL_ON) &&
                 event.device?.let { !it.isExternal && it.name=="TitanKey" }==true &&
                 allowed(activePackage()) && BlackBox.mark()) {
-                consumed.consume(event)
+                claimShortcut(event)
                 vibrate()
                 return true
             }
@@ -230,9 +255,10 @@ class FocusService : AccessibilityService() {
             val excluded=prefs.getStringSet(ShortcutConfig.EXCLUDED,emptySet()).orEmpty()
             // Do not queue a destructive action for later. Resolve and act on this key-down only.
             if(send) onInterrupt()
+            val sendPackage=if(send) activePackage() else null
             val handled=smart.handle(send,excluded)
             if(handled) {
-                consumed.consume(event)
+                if(send && sendPackage!=null) claimShortcut(event,sendPackage) else consumed.consume(event)
                 if(send) vibrate()
             }
             return handled
@@ -241,7 +267,7 @@ class FocusService : AccessibilityService() {
         val pressedAt=SystemClock.elapsedRealtime()
         val pkg=activePackage()
         if(!allowed(pkg)) return false
-        if(intercept) consumed.consume(event)
+        if(intercept) claimShortcut(event,pkg)
         // Copy values, not the framework-owned event.
         main.post {
             val result="${chord.label} ${if(intercept) "consumed" else "observed"}"

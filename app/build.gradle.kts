@@ -12,8 +12,8 @@ android {
         applicationId = "com.typefocus.app.blackbox"
         minSdk = 30
         targetSdk = 37
-        versionCode = 19
-        versionName = "0.7.6"
+        versionCode = 20
+        versionName = "0.8.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

@@ -66,12 +66,13 @@ internal object BlackBox {
         }
         edit.apply()
     }
+    fun session()=id
     fun latest()=lines.lineSequence().first().ifBlank { "No overlay sessions yet" }
     fun report():String {
         flush()
         val all=db.all
         val ids=all.keys.mapNotNull { it.drop(1).toLongOrNull() }.distinct().sortedDescending()
-        return "TypeFocus 0.7.6 • internal observations only. Unfinished sessions are unverified.\n\n"+
+        return "TypeFocus 0.8.0 • internal observations only. Unfinished sessions are unverified.\n\n"+
             ids.joinToString("\n\n") { (all["r$it"] ?: all["f$it"]).toString() }
     }
 }

@@ -2,7 +2,12 @@ package com.typefocus.app
 
 /** Only known secondary choices; no inferred arbitrary new clickable content. */
 internal object PersonalFlowPolicy {
-    const val WINDOW_MS=10_000L
+    fun continuation(action:String,profile:String)=when {
+        action in setOf("tabs","saved","history","queue","library","list","archived") && profile!="phonepe" -> "choices"
+        action=="new" && profile in setOf("whatsapp","openbubbles") -> "choices"
+        action=="inbox" && profile=="reddit" -> "choices"
+        else -> action
+    }
     const val DISCOVERY_MS=1800L
     // Pre-action identities exclude existing controls, not an entire semantic role.
     fun controlKey(window:Int,id:String,clazz:String,l:Int,t:Int,r:Int,b:Int)=
@@ -30,7 +35,7 @@ internal object PersonalFlowPolicy {
         "help" to setOf("help"),
         "new tab" to setOf("new tab"),
         "linked devices" to setOf("linked devices"))
-    fun supports(action:String)=action=="attach" || action=="menu" || action=="inbox" || action=="stories"
+    fun supports(action:String)=action=="choices" || action=="attach" || action=="menu" || action=="inbox" || action=="stories"
     fun remappable(action:String?)=action!=null && supports(action)
     fun attachmentTile(id:String):Boolean {
         val leaf=id.substringAfterLast('/')

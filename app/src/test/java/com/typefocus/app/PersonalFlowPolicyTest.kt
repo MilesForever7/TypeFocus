@@ -34,7 +34,7 @@ class PersonalFlowPolicyTest {
         assertNull(PersonalFlowPolicy.role("attach","","Send money",""))
         assertNull(PersonalFlowPolicy.role("attach","","An arbitrary message",""))
         assertEquals(setOf("gallery","audio"),PersonalFlowPolicy.newRoles(listOf("camera","camera","gallery","audio","contact"),setOf("contact")))
-        assertEquals(10_000L,PersonalFlowPolicy.WINDOW_MS)
+        assertEquals("choices",PersonalFlowPolicy.continuation("tabs","chrome"))
     }
 
     @Test fun separateTilesFromNestedAndBackgroundButtons() {

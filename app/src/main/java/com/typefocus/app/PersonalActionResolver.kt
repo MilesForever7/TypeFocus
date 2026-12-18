@@ -170,7 +170,7 @@ internal class PersonalActionResolver(private val service:AccessibilityService) 
                                 skip.add(targetIndex)
                         }
                     }
-                    if(clickable && PersonalFlowPolicy.supports(action.id)) {
+                    if(clickable && PersonalFlowPolicy.supports(PersonalFlowPolicy.continuation(action.id,profile.id))) {
                         before.add(PersonalFlowPolicy.controlKey(r.windowId,nodeId,kind,b.left,b.top,b.right,b.bottom))
                     }
                     if(debug && visible && diagnostic.size<24 && (clickable || nodeId.isNotBlank()) && !edit(n)) {
@@ -299,8 +299,8 @@ internal class PersonalActionResolver(private val service:AccessibilityService) 
                     n.performAction(Node.ACTION_FOCUS) else n.performAction(Node.ACTION_CLICK)
                 Log.i("TypeFocusPerf","personal "+profile.id+" "+action.id+" dispatch_ms="+(SystemClock.uptimeMillis()-started)+" accepted="+accepted)
                 BlackBox.add("native request accepted=$accepted")
-                if(accepted && PersonalFlowPolicy.supports(action.id) && profile.id!="phonepe" &&
-                    (action.id!="inbox" || profile.id in setOf("whatsapp","openbubbles","instagram")))onMenu(before.toSet())
+                if(accepted && PersonalFlowPolicy.supports(PersonalFlowPolicy.continuation(action.id,profile.id)) && profile.id!="phonepe" &&
+                    (action.id!="inbox" || profile.id in setOf("whatsapp","openbubbles","instagram","reddit")))onMenu(before.toSet())
                 return if(accepted)"Action requested" else "App rejected action"
             } finally { current.recycle() }
         } catch(e:RuntimeException) {

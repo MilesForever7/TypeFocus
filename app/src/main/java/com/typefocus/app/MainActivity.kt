@@ -259,7 +259,7 @@ class MainActivity : Activity() {
         navigation(content,"Excluded apps") { show("excluded") }
         navigation(content,"Focus activity") { show("activity") }
         navigation(content,"Privacy & diagnostics") { show("diagnostics") }
-        caption(content,"Less tapping. More typing.  |  v0.7.6 · Black Box",18).gravity=Gravity.CENTER
+        caption(content,"Less tapping. More typing.  |  v0.8.0 · Black Box",18).gravity=Gravity.CENTER
     }
     private data class LaunchApp(val name:String,val pkg:String)
     private fun launchApps():List<LaunchApp> {
@@ -293,6 +293,10 @@ class MainActivity : Activity() {
         toggle(trial,"Personal shortcuts","Turn off to restore normal Fn + letter behaviour.",prefs.getBoolean(PersonalSettings.ENABLED,false)) { on->
             if(on) startTrial() else { prefs.edit().putBoolean(PersonalSettings.ENABLED,false).apply(); show("profiles") }
         }
+        navigation(content,"Dictionary","Add apps, teach controls and manage keys") { dictionaryApps() }
+        toggle(content,"Clear shortcut modifiers","Ask the active editor to release shortcut modifiers on Android 13 and later.",prefs.getBoolean("clear_modifiers",true)) {
+            prefs.edit().putBoolean("clear_modifiers",it).apply()
+        }
         section("Your applications")
         val installed=launchApps().map { it.pkg }.toSet()
         for(pair in PersonalCatalog.profiles.chunked(2)) {
@@ -317,6 +321,30 @@ class MainActivity : Activity() {
             add(content,line,9)
         }
         caption(content,"Enabled does not mean device-verified. Fn + A/C/X/Z/V are reserved for native editing. Each function is an experimental native action.",14)
+    }
+    private fun dictionaryApps() {
+        val apps=launchApps().distinctBy { it.pkg }.filter { it.pkg!=packageName && it.pkg!="com.phonepe.app" }
+        val enabled=prefs.getStringSet(KeyDictionary.ENABLE,emptySet()).orEmpty()
+        AlertDialog.Builder(this).setTitle("Dictionary").setItems(apps.map { (if(it.pkg in enabled)"✓  " else "")+it.name }.toTypedArray()) { _,i ->
+            val a=apps[i]
+            val keys=KeyDictionary.saved(prefs,a.pkg).toSortedMap().keys.toList()
+            val options=listOf(if(a.pkg in enabled)"Disable dictionary" else "Enable dictionary")+keys.map { "Manage Fn + "+it }
+            AlertDialog.Builder(this).setTitle(a.name).setItems(options.toTypedArray()) { _,index ->
+                if(index==0) {
+                    prefs.edit().putStringSet(KeyDictionary.ENABLE,if(a.pkg in enabled)enabled-a.pkg else enabled+a.pkg).apply()
+                    android.widget.Toast.makeText(this,"In X-Ray press Space, then T to teach",android.widget.Toast.LENGTH_LONG).show()
+                } else {
+                    val k=keys[index-1]
+                    val path=KeyDictionary.base(a.pkg)+k
+                    val free=('A'..'Z').filter { it !in keys && it !in KeyDictionary.blocked(prefs,a.pkg) }
+                    AlertDialog.Builder(this).setTitle("Fn + "+k).setItems((listOf("Remove shortcut")+free.map { "Move to Fn + "+it }).toTypedArray()) { _,j ->
+                        val edit=prefs.edit().remove(path)
+                        if(j>0)edit.putString(KeyDictionary.base(a.pkg)+free[j-1],prefs.getString(path,null))
+                        edit.apply()
+                    }.show()
+                }
+            }.show()
+        }.show()
     }
     private fun chooseApp(app:PersonalCatalog.Profile) {
         val apps=launchApps()
@@ -407,6 +435,9 @@ class MainActivity : Activity() {
         caption(content,"Use the universal overlay only when a direct shortcut isn't available.",8)
         val panel=card(content,p.surface,14,10)
         toggle(panel,"X-Ray Mode","Alt + Fn opens Essential. Tab toggles Extended. Back exits.",prefs.getBoolean(FocusService.XRAY_ENABLED,false)) { prefs.edit().putBoolean(FocusService.XRAY_ENABLED,it).apply() }
+        toggle(panel,"Instagram Story tap","Use one verified tile tap instead of a standard click. Experimental. Only for the Instagram feed.",prefs.getBoolean("story_tap",false)) {
+            prefs.edit().putBoolean("story_tap",it).apply()
+        }
         val seconds=prefs.getString("manual_idle_seconds","8")
         navigation(content,"Hide after","$seconds seconds") {
             choice("Hide X-Ray after inactivity",arrayOf("5 seconds","8 seconds","10 seconds","15 seconds"),
@@ -415,7 +446,7 @@ class MainActivity : Activity() {
         navigation(content,"Label style",prefs.getString(FocusService.XRAY_THEME,"app")?.replaceFirstChar { it.uppercase() }) {
             choice("X-Ray label style",arrayOf("App colours","Auto (system light/dark)","Monochrome","Peach"),arrayOf("app","auto","mono","peach"),FocusService.XRAY_THEME,"app") { show("xray") }
         }
-        caption(content,"App colours follow the foreground profile. Press Space in manual X-Ray to view the current app shortcut reference. Continuation gives ten seconds after labels appear.",10)
+        caption(content,"App colours follow the foreground profile. Press Space in manual X-Ray to view the current app shortcut reference. Choices stay until selection or exit. A dot marks direct keys. To teach, enable the app in Dictionary, then press Space and T in X-Ray.",10)
     }
     private fun openAccessibility() {
         if(serviceEnabled()) startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
