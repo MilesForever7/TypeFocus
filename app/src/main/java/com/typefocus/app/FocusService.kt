@@ -1,6 +1,9 @@
 package com.typefocus.app
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.accessibilityservice.InputMethod
+import android.os.Build
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.Handler
@@ -24,30 +27,67 @@ class FocusService : AccessibilityService() {
     private var started = 0L
     private var origin = ""
     private var cachedChord=ShortcutConfig.default
+    private val personal by lazy { PersonalActionResolver(this) }
+    private val inputContinuation by lazy { PersonalInputContinuation(this,main) }
+    private var lastVibration=0L
+    private val xray by lazy { XRayController(this,{ active -> updateXRayEvents(active) },{ vibrate() }) }
+    private fun updateXRayEvents(active:Boolean) {
+        val info=serviceInfo ?: return
+        val mask=AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or AccessibilityEvent.TYPE_WINDOWS_CHANGED or
+            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED or AccessibilityEvent.TYPE_VIEW_SCROLLED or
+            AccessibilityEvent.TYPE_VIEW_CLICKED or AccessibilityEvent.TYPE_VIEW_FOCUSED
+        val wanted=if(active) info.eventTypes or mask else AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+        if(info.eventTypes!=wanted) { info.eventTypes=wanted; serviceInfo=info }
+    }
+    private val smart by lazy { SmartSendEngine(this) { result ->
+        prefs.edit().putString(SEND_RESULT,result).apply()
+        Log.i(TAG,"Smart Send: $result")
+    } }
+    private fun updateInputMethodFlag() {
+        if(Build.VERSION.SDK_INT<33) return
+        val info=serviceInfo ?: return
+        val wanted=if(prefs.getBoolean(SMART_SEND,false)) info.flags or AccessibilityServiceInfo.FLAG_INPUT_METHOD_EDITOR
+            else info.flags and AccessibilityServiceInfo.FLAG_INPUT_METHOD_EDITOR.inv()
+        if(info.flags!=wanted) { info.flags=wanted; serviceInfo=info }
+    }
+    @android.annotation.TargetApi(33)
+    override fun onCreateInputMethod(): InputMethod = SmartInputMethod(this)
     private val engine by lazy { InputFocusEngine(this,main) { result ->
+        if(result.startsWith("FOCUSED") || result.startsWith("ALREADY FOCUSED"))vibrate()
         Log.i(TAG,"Focus: $result")
         prefs.edit().putString(FOCUS_RESULT,result).apply()
         FocusActivityStore.record(prefs,origin,result,SystemClock.elapsedRealtime()-started)
     } }
     private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _,key ->
         if(key == ShortcutConfig.KEY || key == ShortcutConfig.MODS) cachedChord=ShortcutConfig.get(prefs)
-        if(key == CONSUME || key == ShortcutConfig.EXCLUDED || key == ShortcutConfig.KEY || key == ShortcutConfig.MODS) onInterrupt()
+        if(key == CONSUME || key == ShortcutConfig.EXCLUDED || key == ShortcutConfig.KEY || key == ShortcutConfig.MODS || key == SMART_SEND || key == ShortcutConfig.SEND_KEY || key == ShortcutConfig.SEND_MODS) onInterrupt()
+        if(key == SMART_SEND) updateInputMethodFlag()
+        if(key == XRAY_ENABLED || key == XRAY_THEME || key==PersonalSettings.ENABLED || key?.startsWith(PersonalSettings.PREFIX)==true) xray.stop("preference changed")
     }
     override fun onServiceConnected() {
-        super.onServiceConnected(); ShortcutConfig.migrate(prefs); consumed.clear(); onInterrupt()
+        super.onServiceConnected(); BlackBox.init(this); if(!prefs.contains(ShortcutConfig.HAPTIC))prefs.edit().putString(ShortcutConfig.HAPTIC,"subtle").apply()
+        ShortcutConfig.migrate(prefs); PersonalSettings.migrate(prefs); consumed.clear(); onInterrupt()
+        if(!prefs.getBoolean("personal_flow_theme_migrated_v071",false)) {
+            prefs.edit().putString(XRAY_THEME,"app").putBoolean("personal_flow_theme_migrated_v071",true).apply()
+        }
         prefs.unregisterOnSharedPreferenceChangeListener(prefListener)
         prefs.registerOnSharedPreferenceChangeListener(prefListener)
         cachedChord=ShortcutConfig.get(prefs)
         connected = true
+        updateInputMethodFlag()
         prefs.edit().putLong(CONNECTION_CHANGED,SystemClock.elapsedRealtime()).apply()
-        Log.i(TAG,"Service connected; v0.4.1; configurable key filtering requested")
+        Log.i(TAG,"Service connected; v0.7.4 Alpha Black Box; configurable key filtering requested")
     }
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) { /* on-demand only */ }
-    override fun onInterrupt() { pendingFocus?.let { main.removeCallbacks(it) }; pendingFocus=null; pendingHaptic?.let { main.removeCallbacks(it) }; pendingHaptic=null; engine.cancel() }
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig); xray.geometryChanged()
+    }
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) { if(event!=null) xray.onEvent(event) }
+    override fun onInterrupt() { inputContinuation.cancel(); xray.stop("interrupted"); pendingFocus?.let { main.removeCallbacks(it) }; pendingFocus=null; pendingHaptic?.let { main.removeCallbacks(it) }; pendingHaptic=null; engine.cancel() }
     override fun onDestroy() {
+        XRayKeyProbe.disarm("service stopped")
         connected=false; prefs.unregisterOnSharedPreferenceChangeListener(prefListener)
         prefs.edit().putLong(CONNECTION_CHANGED,SystemClock.elapsedRealtime()).apply()
-        onInterrupt(); main.removeCallbacksAndMessages(null); consumed.clear(); super.onDestroy()
+        onInterrupt(); main.removeCallbacksAndMessages(null); consumed.clear(); BlackBox.flush(); super.onDestroy()
     }
     private fun activePackage(): String? = try {
         val root = rootInActiveWindow
@@ -66,8 +106,11 @@ class FocusService : AccessibilityService() {
         return blocked.isEmpty() || (pkg!=null && pkg !in blocked)
     }
     private fun vibrate() {
-        val mode = prefs.getString(ShortcutConfig.HAPTIC,"off")
+        val mode = prefs.getString(ShortcutConfig.HAPTIC,"subtle")
         if(mode=="off") return
+        val now=SystemClock.uptimeMillis()
+        if(now-lastVibration<65L)return
+        lastVibration=now
         try {
             val v=getSystemService(Vibrator::class.java) ?: return
             if(v.hasVibrator()) v.vibrate(VibrationEffect.createOneShot(20L,
@@ -76,6 +119,10 @@ class FocusService : AccessibilityService() {
     }
     override fun onKeyEvent(event: KeyEvent): Boolean {
         consumed.continuation(event)?.let { return it }
+        // Explicit, time-limited diagnostic in our own visible activity only.
+        if(XRayKeyProbe.handle(event) { activePackage()==packageName }) {
+            consumed.consume(event); return true
+        }
         // During recording, route deliberate chords to the visible TypeFocus activity only.
         if(ShortcutRecorder.visible) {
             if(ShortcutRecorder.armed && ShortcutConfig.fromEvent(event)!=null && activePackage()==packageName && ShortcutRecorder.offer(event)) {
@@ -84,7 +131,93 @@ class FocusService : AccessibilityService() {
             return false
         }
         val chord=cachedChord
-        if(!chord.matches(event)) return false
+        val down=event.action==KeyEvent.ACTION_DOWN && event.repeatCount==0
+        if(down && !KeyEvent.isModifierKey(event.keyCode) && event.scanCode!=251)inputContinuation.cancel()
+        if(down && event.device?.let { !it.isExternal && it.name=="TitanKey" }==true &&
+            event.keyCode in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z && event.hasModifiers(KeyEvent.META_CTRL_ON) &&
+            PersonalFlowPolicy.protectEditing(('A'.code+event.keyCode-KeyEvent.KEYCODE_A).toChar())) {
+            xray.stop("native editing shortcut")
+            return false
+        }
+        val sendChord=prefs.getBoolean(SMART_SEND,false) && ShortcutConfig.getSend(prefs).matches(event)
+        // Deliberate diagnostic chord only, with existing shortcuts taking priority.
+        if(down && !sendChord && !chord.matches(event) && event.device?.let { !it.isExternal && it.name=="TitanKey" }==true &&
+            event.hasModifiers(KeyEvent.META_CTRL_ON or KeyEvent.META_SHIFT_ON) &&
+            event.keyCode==when(prefs.getString(BlackBox.MARK,"K")) { "K"->KeyEvent.KEYCODE_K; "J"->KeyEvent.KEYCODE_J; else->-1 } &&
+            allowed(activePackage()) && BlackBox.mark()) {
+            consumed.consume(event); vibrate(); return true
+        }
+        // Preserve configured Focus/Send chords even inside X-Ray.
+        if(down && (chord.matches(event) || sendChord)) xray.stop("existing shortcut")
+        else if(down && prefs.getBoolean(XRAY_ENABLED,false) &&
+            XRayPolicy.trigger(event.scanCode,event.keyCode,event.isAltPressed,event.isShiftPressed,event.isMetaPressed) &&
+            event.device?.isExternal==false) {
+            val wasActive=xray.active
+            onInterrupt()
+            if(!wasActive) xray.start(prefs.getStringSet(ShortcutConfig.EXCLUDED,emptySet()).orEmpty(),prefs.getString(XRAY_THEME,"app") ?: "app")
+            consumed.consume(event)
+            return true
+        } else if(down) {
+            if(prefs.getBoolean(PersonalSettings.ENABLED,false) &&
+                event.keyCode in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z && event.hasModifiers(KeyEvent.META_CTRL_ON) &&
+                event.device?.let { !it.isExternal && it.name=="TitanKey" }==true) {
+                val pkg=activePackage()
+                val profile=PersonalSettings.profile(prefs,pkg)
+                if(pkg!=null && profile!=null && allowed(pkg)) {
+                    val action=PersonalSettings.action(prefs,profile,event)
+                    if(action!=null) {
+                        val letter=('A'.code+event.keyCode-KeyEvent.KEYCODE_A).toChar()
+                        if(!PersonalFlowPolicy.allowFn(true,true,letter,true,false))return false
+                        Log.i("TypeFocusPersonal","Fn chord "+letter+" code="+event.keyCode+" meta=0x"+Integer.toHexString(event.metaState))
+                        consumed.consume(event)
+                        onInterrupt()
+                        BlackBox.begin(profile.id,action.id)
+                            val result=try { personal.run(pkg,profile,action) { before ->
+                            xray.startContinuation(pkg,action.id,before,
+                                prefs.getStringSet(ShortcutConfig.EXCLUDED,emptySet()).orEmpty(),
+                                prefs.getString(XRAY_THEME,"app") ?: "app")
+                        } } catch(e:RuntimeException) {
+                            Log.i("TypeFocusPersonal","Dispatch error "+e.javaClass.simpleName)
+                            "Action unavailable"
+                        }
+                        prefs.edit().putString("personal_last_"+profile.id+"_"+action.id,result).apply()
+                        BlackBox.add("dispatch "+result)
+                            if(result!="Action requested")BlackBox.flag("dispatch unavailable")
+                            else if(PersonalFlowPolicy.supports(action.id) && profile.id!="phonepe" &&
+                                (action.id!="inbox" || profile.id in setOf("instagram","whatsapp","openbubbles")) && !xray.active)
+                                BlackBox.flag("no overlay session")
+                            Log.i("TypeFocusPersonal",profile.id+" "+action.id+" "+result)
+                        if(result=="Action requested") {
+                            vibrate()
+                            if(profile.id!="phonepe" && (action.id=="search" ||
+                                action.id=="new" && profile.id in setOf("whatsapp","openbubbles")))inputContinuation.start(pkg,action.id)
+                        }
+                        else android.widget.Toast.makeText(this,action.title+": "+result,android.widget.Toast.LENGTH_SHORT).show()
+                        return true
+                    }
+                }
+            }
+            if(xray.active) {
+                val handled=xray.key(event)
+                if(handled) { consumed.consume(event); return true }
+            }
+        }
+        // Focus keeps its original precedence, timing and implementation.
+        if(!chord.matches(event)) {
+            if(!prefs.getBoolean(SMART_SEND,false) || event.action!=KeyEvent.ACTION_DOWN || event.repeatCount!=0) return false
+            val send=ShortcutConfig.getSend(prefs).matches(event)
+            val enter=(event.keyCode==KeyEvent.KEYCODE_ENTER || event.keyCode==KeyEvent.KEYCODE_NUMPAD_ENTER) && event.hasNoModifiers()
+            if(!send && !enter) return false
+            val excluded=prefs.getStringSet(ShortcutConfig.EXCLUDED,emptySet()).orEmpty()
+            // Do not queue a destructive action for later. Resolve and act on this key-down only.
+            if(send) onInterrupt()
+            val handled=smart.handle(send,excluded)
+            if(handled) {
+                consumed.consume(event)
+                if(send) vibrate()
+            }
+            return handled
+        }
         val intercept=prefs.getBoolean(CONSUME,false)
         val pressedAt=SystemClock.elapsedRealtime()
         val pkg=activePackage()
@@ -97,12 +230,6 @@ class FocusService : AccessibilityService() {
             prefs.edit().putString(LAST_RESULT,result).putInt(HITS,prefs.getInt(HITS,0)+1).apply()
             onInterrupt()
             if(intercept) {
-                val feedback=Runnable {
-                    pendingHaptic=null
-                    if(connected && prefs.getBoolean(CONSUME,false) && !ShortcutRecorder.visible && ShortcutConfig.get(prefs)==chord) vibrate()
-                }
-                pendingHaptic=feedback
-                main.postDelayed(feedback,(20L-(SystemClock.elapsedRealtime()-pressedAt)).coerceAtLeast(0L))
                 prefs.edit().putString(FOCUS_RESULT,"Scanning...").apply()
                 val task=Runnable {
                     pendingFocus=null
@@ -112,7 +239,7 @@ class FocusService : AccessibilityService() {
                         engine.start(prefs.getBoolean(OPENERS,false))
                     } else prefs.edit().putString(FOCUS_RESULT,"Cancelled: shortcut or foreground changed").apply()
                 }
-                pendingFocus=task; main.postDelayed(task,60L)
+                pendingFocus=task; main.postDelayed(task,16L)
             } else prefs.edit().putString(FOCUS_RESULT,"Observe only: no focus action").apply()
         }
         return intercept
@@ -125,6 +252,10 @@ class FocusService : AccessibilityService() {
         const val CONSUME="consume_shortcut"
         const val ALT_ENTER="enable_alt_enter"
         const val OPENERS="experimental_openers"
+        const val SMART_SEND="smart_send_v05"
+        const val XRAY_ENABLED="xray_enabled_v061"
+        const val XRAY_THEME="xray_theme_v063"
+        const val SEND_RESULT="smart_send_result_v05"
         const val FOCUS_RESULT="focus_result"
         const val LAST_RESULT="last_result"
         const val HITS="shortcut_hits"

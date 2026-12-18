@@ -7,6 +7,8 @@ import android.view.KeyEvent
 internal object ShortcutConfig {
     const val KEY = "shortcut_key_v04"
     const val MODS = "shortcut_mods_v04"
+    const val SEND_KEY = "send_key_v05"
+    const val SEND_MODS = "send_mods_v05"
     const val MIGRATED = "product_v04_migrated"
     const val EXCLUDED = "excluded_apps_v04"
     const val HAPTIC = "haptic_v04"
@@ -35,6 +37,7 @@ internal object ShortcutConfig {
         fun matches(e: KeyEvent) = e.keyCode == key && e.hasModifiers(mods)
     }
     val default = Chord(KeyEvent.KEYCODE_SPACE, KeyEvent.META_ALT_ON)
+    val sendDefault = Chord(KeyEvent.KEYCODE_ENTER, KeyEvent.META_ALT_ON)
     fun valid(c: Chord): Boolean {
         val k = c.key
         val supported = k in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z || k in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 ||
@@ -42,7 +45,8 @@ internal object ShortcutConfig {
             KeyEvent.KEYCODE_TAB, KeyEvent.KEYCODE_SLASH, KeyEvent.KEYCODE_PERIOD, KeyEvent.KEYCODE_COMMA,
             KeyEvent.KEYCODE_SEMICOLON, KeyEvent.KEYCODE_MINUS, KeyEvent.KEYCODE_EQUALS)
         // Alt+Tab and Meta+Tab are common OS window switching shortcuts; reserve them.
-        return supported && c.mods and MASK == c.mods &&
+        return supported && !(c.mods==KeyEvent.META_CTRL_ON && k in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z &&
+            PersonalFlowPolicy.protectEditing(('A'.code+k-KeyEvent.KEYCODE_A).toChar())) && c.mods and MASK == c.mods &&
             c.mods and (KeyEvent.META_ALT_ON or KeyEvent.META_CTRL_ON or KeyEvent.META_META_ON) != 0 &&
             !(k == KeyEvent.KEYCODE_TAB && c.mods and (KeyEvent.META_ALT_ON or KeyEvent.META_META_ON) != 0)
     }
@@ -52,7 +56,9 @@ internal object ShortcutConfig {
         return c.takeIf { valid(it) && it.matches(e) }
     }
     fun get(p: SharedPreferences): Chord = Chord(p.getInt(KEY,default.key),p.getInt(MODS,default.mods)).let { if(valid(it)) it else default }
-    fun save(p: SharedPreferences, c: Chord) { require(valid(c)); p.edit().putInt(KEY,c.key).putInt(MODS,c.mods).apply() }
+    fun getSend(p: SharedPreferences): Chord = Chord(p.getInt(SEND_KEY,sendDefault.key),p.getInt(SEND_MODS,sendDefault.mods)).let { if(valid(it)) it else sendDefault }
+    fun save(p: SharedPreferences, c: Chord) { require(valid(c) && c!=getSend(p)); p.edit().putInt(KEY,c.key).putInt(MODS,c.mods).apply() }
+    fun saveSend(p: SharedPreferences, c: Chord) { require(valid(c) && c!=get(p)); p.edit().putInt(SEND_KEY,c.key).putInt(SEND_MODS,c.mods).apply() }
     fun migrate(p: SharedPreferences) {
         if (!p.getBoolean(MIGRATED,false)) {
             // Preserve v0.3 activation settings; deliberately retire the old secondary chord.
