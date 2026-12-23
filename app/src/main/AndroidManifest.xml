@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
 
-    <uses-permission android:name="android.permission.VIBRATE" /><queries><intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent><package android:name="com.android.settings" /><package android:name="com.android.settings.intelligence" /></queries><application android:enableOnBackInvokedCallback="true" android:allowBackup="false" android:dataExtractionRules="@xml/data_extraction_rules" android:fullBackupContent="@xml/backup_rules" android:icon="@drawable/typefocus_mark" android:label="TypeFocus Alpha" android:roundIcon="@drawable/typefocus_mark" android:supportsRtl="true" android:theme="@style/Theme.TypeFocus">
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+    <uses-permission android:name="android.permission.VIBRATE" /><queries><intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.HOME" /></intent><intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent><package android:name="com.android.settings" /><package android:name="com.android.settings.intelligence" /></queries><application android:enableOnBackInvokedCallback="true" android:allowBackup="false" android:dataExtractionRules="@xml/data_extraction_rules" android:fullBackupContent="@xml/backup_rules" android:icon="@drawable/typefocus_mark" android:label="TypeFocus Alpha" android:roundIcon="@drawable/typefocus_mark" android:supportsRtl="true" android:theme="@style/Theme.TypeFocus">
         <activity android:name="com.typefocus.app.MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize" android:icon="@drawable/typefocus_mark">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -9,6 +12,12 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name="com.typefocus.app.PlaygroundActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <activity android:name="com.typefocus.app.RecallActivity" android:exported="false" android:excludeFromRecents="true" android:theme="@android:style/Theme.Material.Light.Dialog.NoActionBar" android:configChanges="orientation|screenSize|keyboardHidden" />
+        <activity android:name="com.typefocus.app.RecallShareActivity" android:exported="true" android:excludeFromRecents="true" android:label="Save to Recall" android:theme="@android:style/Theme.Material.Light.Dialog.NoActionBar">
+            <intent-filter><action android:name="android.intent.action.SEND"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="text/plain"/><data android:mimeType="image/*"/></intent-filter>
+        </activity>
+        <provider android:name="com.typefocus.app.RecallImageProvider" android:authorities="com.typefocus.app.blackbox.recall" android:exported="false" android:grantUriPermissions="true"/>
         <service android:name="com.typefocus.app.FocusService" android:exported="true" android:label="@string/typefocus_service_label" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />

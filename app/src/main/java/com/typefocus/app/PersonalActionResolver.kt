@@ -127,6 +127,8 @@ internal class PersonalActionResolver(private val service:AccessibilityService) 
         val matches=ArrayList<Match>()
         val hasActionChild=hashSetOf<Int>()
         var visited=0
+        var chat=false
+        var homeList=false
         val editors=ArrayList<Rect>()
         val before=hashSetOf<String>()
         val diagnostic=ArrayList<String>()
@@ -145,6 +147,12 @@ internal class PersonalActionResolver(private val service:AccessibilityService) 
                     val b=bounds(n)
                     val visible=!b.isEmpty && Rect.intersects(clip,b)
                     val nodeId=id(n); val description=desc(n); val kind=clazz(n)
+                    if(visible && profile.id=="whatsapp" && action.id=="back"){
+                        when(nodeId.substringAfterLast('/')){
+                            "contact_row_container","contact_row","conversations_row"->homeList=true
+                            "entry","conversation_contact","input_attach_button","voice_note_btn","conversation_panel"->chat=true
+                        }
+                    }
                     if(visible && edit(n) && !SmartSendPolicy.searchOrSensitive(n.hintText?.toString().orEmpty(),nodeId))editors.add(Rect(b))
                     val clickable=visible && safeClick(n)
                     var targetIndex=parent
@@ -157,7 +165,7 @@ internal class PersonalActionResolver(private val service:AccessibilityService) 
                     // expose semantics as text rather than native Button/TextView classes.
                     val text=if(!edit(n) && n.childCount==0)
                         n.text?.toString()?.takeIf { it.length<=80 }.orEmpty() else label(n)
-                    if (music && visible && action.id=="search" && searchEditor(n))
+                    if (visible && action.id=="search" && searchEditor(n))
                         searchFields.add(Node.obtain(n))
                     if (music && visible && targetIndex!=null && !edit(n) && n.isEnabled) {
                         val owner = targets[targetIndex]
@@ -204,7 +212,7 @@ internal class PersonalActionResolver(private val service:AccessibilityService) 
                     if (current.windowId!=r.windowId || !field.refresh() || !same(field,current) ||
                         !field.isVisibleToUser || !searchEditor(field) || locked()) return "Search changed"
                     val ok=field.isFocused || field.performAction(Node.ACTION_FOCUS)
-                    BlackBox.add("music search editor accepted=$ok")
+                    BlackBox.add("search editor accepted=$ok")
                     return if(ok) "Action requested" else "Search field unavailable"
                 } finally { current.recycle() }
             }
@@ -226,15 +234,26 @@ internal class PersonalActionResolver(private val service:AccessibilityService) 
                     return if(ok)"Action requested" else "Player rejected action"
                 } finally { current.recycle() }
             }
-            val usable=matches.filter { m ->
+            val rawUsable=matches.filter { m ->
                 val t=targets[m.index]
                 val native=m.evidence==t.node
-                val closeToEditor=!action.editor || editors.any { editor ->
+                val closeToEditor=action.id=="search" || !action.editor || editors.any { editor ->
                     val near=Rect(editor).apply { inset(-(120f*density).toInt(),-(100f*density).toInt()) }
                     Rect.intersects(near,t.bounds)
                 }
-                closeToEditor && (native || m.index !in hasActionChild)
+                val evidencedSearchWrapper=action.id=="search" && !native && t.node.isClickable && t.bounds.contains(m.bounds) &&
+                    t.bounds.height()<=100f*density && !PersonalCatalog.riskyControl(t.id,t.desc) &&
+                    targets.none { child->child.parent==m.index && Rect.intersects(child.bounds,m.bounds) } &&
+                    targets.filter { it.parent==m.index }.none { child->PersonalCatalog.riskyControl(child.id,child.desc) }
+                closeToEditor && (native || m.index !in hasActionChild || evidencedSearchWrapper)
             }
+            val usable=if(action.id=="search")rawUsable.filter { match->
+                // If both the wrapper and nested native control advertise the same
+                // search action, prefer the inner control. Separate controls stay ambiguous.
+                rawUsable.none { child->child.index!=match.index && child.evidence==targets[child.index].node &&
+                    targets[match.index].bounds.contains(targets[child.index].bounds) &&
+                    stillUnder(targets[child.index].node,targets[match.index].node) }
+            } else rawUsable
             BlackBox.add("visited=$visited targets="+targets.size+" matches="+matches.size+" usable="+usable.map { it.index }.distinct().size)
             val preferred = when {
                 !music -> emptyList()
@@ -279,6 +298,17 @@ internal class PersonalActionResolver(private val service:AccessibilityService) 
                     " native="+targets.size+" matches="+matches.size+" eligible="+usable.size)
                 if(service.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE!=0)
                     diagnostic.forEach { Log.i("TypeFocusPersonal","NODE "+it) }
+                if(action.id=="back" && profile.id=="whatsapp" && matches.isEmpty() &&
+                    chat && !homeList){
+                    val current=root(pkg) ?:return "No active app"
+                    try {
+                        if(same(r,current) && service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)){
+                            BlackBox.add("native Back requested")
+                            return "Action requested"
+                        }
+                    }finally{current.recycle()}
+                }
+                if(action.id=="back")BlackBox.add("Back blocked chat=$chat list=$homeList matches="+matches.size)
                 return if(usable.isEmpty()) "Not available here" else "Ambiguous control"
             }
             val t=targets[index]

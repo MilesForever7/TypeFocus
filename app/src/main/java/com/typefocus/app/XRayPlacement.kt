@@ -17,10 +17,11 @@ internal data class XRayBox(val left:Float,val top:Float,val right:Float,val bot
 internal object XRayPlacement {
     /** A badge must belong to its owner, stay close to its visual anchor and
      * avoid other compact targets. A failed placement is safer than a floating label. */
-    fun precise(anchor:XRayBox,owner:XRayBox,clip:XRayBox,obstacles:List<XRayBox>,placed:List<XRayBox>,density:Float):XRayBox? {
+    fun precise(anchor:XRayBox,owner:XRayBox,clip:XRayBox,obstacles:List<XRayBox>,placed:List<XRayBox>,density:Float,preferred:Float=16f):XRayBox? {
         if(density<=0 || anchor.width<=0 || anchor.height<=0 || owner.width<=0 || owner.height<=0) return null
         // Prefer the larger badge, but preserve the proven 15dp geometry when
         // a tight owner or adjacent icon cannot safely accommodate it.
+        if(preferred>16f)preciseSize(anchor,owner,clip,obstacles,placed,density,preferred)?.let { return it }
         return preciseSize(anchor,owner,clip,obstacles,placed,density,16f)
             ?: preciseSize(anchor,owner,clip,obstacles,placed,density,15f)
     }
@@ -60,7 +61,7 @@ internal object XRayPlacement {
         return null
     }
 
-    fun place(anchor:XRayBox,clip:XRayBox,obstacles:List<XRayBox>,placed:List<XRayBox>,density:Float):XRayBox? {
+    fun place(anchor:XRayBox,clip:XRayBox,obstacles:List<XRayBox>,placed:List<XRayBox>,density:Float,preferred:Float=16f):XRayBox? {
         if(density<=0 || anchor.width<=0 || anchor.height<=0 || clip.width<=0 || clip.height<=0) return null
         val size=15f*density
         val half=size/2

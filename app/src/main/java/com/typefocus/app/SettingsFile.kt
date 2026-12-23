@@ -3,16 +3,16 @@ import android.content.SharedPreferences
 import org.json.*
 
 internal object SettingsFile {
-    private val flags=setOf(FocusService.CONSUME,FocusService.OPENERS,FocusService.SMART_SEND,FocusService.XRAY_ENABLED,
-        PersonalSettings.ENABLED,"scroll_on","scroll_help","scroll_compact","scroll_buzz","clear_modifiers","story_tap","tf_feedback","tf_clean","alt_isolation")
+    private val flags=setOf(Unbound.ONLY,Unbound.AUTO,FocusService.CONSUME,FocusService.OPENERS,FocusService.SMART_SEND,FocusService.XRAY_ENABLED,
+        PersonalSettings.ENABLED,"scroll_typing","scroll_back","scroll_on","scroll_help","scroll_compact","scroll_buzz","clear_modifiers","story_tap","tf_feedback","tf_clean","alt_isolation","isolate_ob","reels_tap","shade_reply","motion")
     private val ints=setOf(ShortcutConfig.KEY,ShortcutConfig.MODS,ShortcutConfig.SEND_KEY,ShortcutConfig.SEND_MODS)
-    private val strings=setOf(ShortcutConfig.THEME,ShortcutConfig.HAPTIC,FocusService.XRAY_THEME,BlackBox.MARK,"manual_idle_seconds","scroll_delay")
+    private val strings=setOf("hold_limit","long_ms",ShortcutConfig.THEME,ShortcutConfig.HAPTIC,FocusService.XRAY_THEME,BlackBox.MARK,"manual_idle_seconds","scroll_delay","scroll_start","scroll_display","scroll_gap","badge_size")
     private fun kind(k:String)=when {
-        k in flags || k.startsWith(PersonalSettings.PREFIX) && k.endsWith("_on")->1
+        k in flags || k.startsWith(PersonalSettings.PREFIX) && (k.endsWith("_on") || k.endsWith("_pinned"))->1
         k in ints || k.startsWith("scroll_key_")->2
-        k in strings || k.startsWith(PersonalSettings.PREFIX) && (k.endsWith("_key") || k.endsWith("_package")) ||
+        k.startsWith(Unbound.WORLD) || k.startsWith("chain/") || k in strings || k.startsWith(PersonalSettings.PREFIX) && (k.endsWith("_key") || k.endsWith("_package") || k.endsWith("_moved")) ||
             k.startsWith("learned/") || k.startsWith("scope/") || k.startsWith("visibility/") ->3
-        k==KeyDictionary.ENABLE || k==ShortcutConfig.EXCLUDED ->4
+        k==Unbound.IN || k==KeyDictionary.ENABLE || k==ShortcutConfig.EXCLUDED ->4
         else ->0
     }
     fun export(p:SharedPreferences,pw:String):ByteArray {
@@ -35,10 +35,18 @@ internal object SettingsFile {
         for(k in data.keys()) {
             val v=data.get(k)
             when {
+                k.startsWith(Unbound.WORLD)->require(k.matches(Regex("world/[A-Z]")) && v is String && v.startsWith("pt,") && Unbound.validSaved(v))
+                k.startsWith("chain/")->require(k.matches(Regex("chain/[a-zA-Z0-9_.]+/[A-Z]")) && v is String && Unbound.validSteps(v))
+                k=="long_ms"->require(v in setOf<Any>("450","650","900","1200"))
+                k=="hold_limit"->require(v in setOf<Any>("5","15","30","60"))
                 k.startsWith("learned/")->require(k.matches(Regex("learned/[a-zA-Z0-9_.]+/[A-Z]")))
                 k.startsWith("scope/")->require(k.matches(Regex("scope/[a-zA-Z0-9_.]+/[a-f0-9]{64}/[A-Z]")))
                 k.startsWith("visibility/")->require(k.matches(Regex("visibility/[a-zA-Z0-9_.]+/[a-f0-9]{64}")) && v in setOf<Any>("E","X","H"))
                 k.startsWith("scroll_key_")->require(ScrollKeys.keys.any { k=="scroll_key_"+it.code })
+                k=="scroll_display"->require(v in setOf<Any>("minimal","invisible","guided"))
+                k=="scroll_start"->require(v in setOf<Any>("both","double","hold"))
+                k=="scroll_gap"->require(v in setOf<Any>("200","250","300","350","400","450","500"))
+                k=="badge_size"->require(v in setOf<Any>("16","18","20"))
                 k=="scroll_delay"->require(v in setOf<Any>("1000","1500","2000","2500","3000"))
                 k.startsWith(PersonalSettings.PREFIX) && k.endsWith("_key")->require(v is String && v.singleOrNull()?.let { it in 'A'..'Z' }==true)
             }
@@ -46,7 +54,7 @@ internal object SettingsFile {
                 1->v is Boolean
                 2->v is Int && v>=0 && (if(k.startsWith("scroll_key_"))v in ScrollKeys.actions.indices else true)
                 3->v is String && v.length<=512 && (!k.startsWith("learned/") && !k.startsWith("scope/") ||
-                    v.matches(Regex("[a-f0-9]{64}:(finish|menu|choices|attach|type|auto|favorite)")))
+                    Unbound.validSaved(v))
                 4->v is JSONArray && (0 until v.length()).all { v.get(it) is String }
                 else->false
             })

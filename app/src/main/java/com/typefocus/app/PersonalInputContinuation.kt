@@ -21,23 +21,31 @@ internal class PersonalInputContinuation(private val service:AccessibilityServic
         val hint=PersonalCatalog.norm(n.hintText?.toString().orEmpty())
         return !n.isPassword && editable(n) && n.isEnabled && n.isVisibleToUser &&
             (id.split(' ').any { it in setOf("search","omnibox") } || id in setOf("url bar","address bar") ||
-                hint=="search" || hint.startsWith("search ") || hint in setOf("find contacts","find a contact","search contacts"))
+                n.contentDescription?.toString()?.startsWith("Search",true)==true || hint=="search" || hint.startsWith("search ") || hint in setOf("find contacts","find a contact","search contacts"))
     }
     fun start(pkg:String,action:String) {
         cancel()
         val generation=token
+        val session=BlackBox.session()
+        var requested=false
         val deadline=SystemClock.uptimeMillis()+900L
         fun attempt() {
             if(token!=generation || SystemClock.uptimeMillis()>=deadline)return
-            val result=try { focus(pkg,action) } catch(_:RuntimeException) { "unavailable" }
+            val result=try { focus(pkg,action,requested) } catch(_:RuntimeException) { "unavailable" }
             Log.i("TypeFocusPerf","input continuation "+action+" "+result)
-            if(result=="waiting" && SystemClock.uptimeMillis()+85<deadline) {
+            if(result=="focus requested")requested=true
+            val retry=result in setOf("waiting","focus requested") && SystemClock.uptimeMillis()+85<deadline
+            if(BlackBox.session()==session && !retry){
+                if(result=="already focused")BlackBox.add("search field focused")
+                else BlackBox.flag("input follow-up "+result)
+            }
+            if(retry) {
                 val task=Runnable { pending=null; attempt() };pending=task;main.postDelayed(task,85L)
             }
         }
         val task=Runnable { pending=null;attempt() };pending=task;main.postDelayed(task,40L)
     }
-    private fun focus(pkg:String,action:String):String {
+    private fun focus(pkg:String,action:String,requested:Boolean):String {
         if(service.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked!=false)return "cancelled"
         val r=service.rootInActiveWindow ?: return "waiting"
         val queue=ArrayDeque<Node>()
@@ -47,7 +55,7 @@ internal class PersonalInputContinuation(private val service:AccessibilityServic
             val w=r.window
             val valid=try { w!=null && w.isActive && w.type==Window.TYPE_APPLICATION && w.displayId==0 &&
                 r.packageName?.toString()==pkg } finally { w?.recycle() }
-            if(!valid)return "cancelled"
+            if(!valid)return if(r.packageName?.toString()==pkg) "waiting" else "cancelled"
             queue.add(Node.obtain(r))
             var visited=0
             while(queue.isNotEmpty()) {
@@ -67,7 +75,7 @@ internal class PersonalInputContinuation(private val service:AccessibilityServic
                     }
                 } finally { n.recycle() }
             }
-            if(candidates.isEmpty())return "waiting"
+            if(candidates.isEmpty() || requested)return "waiting"
             val n=candidates.singleOrNull() ?: return "ambiguous"
             val fresh=service.rootInActiveWindow ?: return "cancelled"
             try {

@@ -59,7 +59,15 @@ internal object ShortcutConfig {
     fun getSend(p: SharedPreferences): Chord = Chord(p.getInt(SEND_KEY,sendDefault.key),p.getInt(SEND_MODS,sendDefault.mods)).let { if(valid(it)) it else sendDefault }
     fun save(p: SharedPreferences, c: Chord) { require(valid(c) && c!=getSend(p)); p.edit().putInt(KEY,c.key).putInt(MODS,c.mods).apply() }
     fun saveSend(p: SharedPreferences, c: Chord) { require(valid(c) && c!=get(p)); p.edit().putInt(SEND_KEY,c.key).putInt(SEND_MODS,c.mods).apply() }
+    fun firstInstall(p:SharedPreferences) {
+        if(p.all.isNotEmpty())return
+        p.edit().putBoolean(FocusService.CONSUME,true).putBoolean(FocusService.OPENERS,true)
+            .putBoolean(FocusService.XRAY_ENABLED,true).putBoolean(PersonalSettings.ENABLED,true)
+            .putBoolean(FocusService.SMART_SEND,true).putBoolean(BlackBox.ENABLE,false)
+            .putBoolean(Unbound.AUTO,true).putString(HAPTIC,"subtle").apply()
+    }
     fun migrate(p: SharedPreferences) {
+        firstInstall(p)
         if (!p.getBoolean(MIGRATED,false)) {
             // Preserve v0.3 activation settings; deliberately retire the old secondary chord.
             p.edit().putBoolean(FocusService.ALT_ENTER,false).putBoolean(MIGRATED,true)
@@ -86,14 +94,22 @@ internal object ShortcutRecorder {
 internal class ConsumedKeys {
     private data class Identity(val device: Int,val code: Int)
     private val down = mutableMapOf<Identity,Long>()
-    fun continuation(e: KeyEvent): Boolean? {
-        val id = Identity(e.deviceId,e.keyCode)
-        val matched = down[id] == e.downTime
-        if(e.action == KeyEvent.ACTION_UP) { if(matched) down.remove(id); return matched }
-        if(e.action != KeyEvent.ACTION_DOWN) return false
-        if(e.repeatCount > 0) return matched
-        down.remove(id); return null
+    fun continuation(e:KeyEvent,onAltRelease:((Int,Long)->Unit)?=null)=
+        route(e.deviceId,e.keyCode,e.downTime,e.action,e.repeatCount,e.eventTime,onAltRelease)
+    fun route(device:Int,code:Int,press:Long,action:Int,repeats:Int,at:Long,onAltRelease:((Int,Long)->Unit)?):Boolean? {
+        val id=Identity(device,code)
+        val matched=down[id]==press
+        if(action==KeyEvent.ACTION_UP) {
+            // Deliver the release even for an unclaimed Alt. Key-up is terminal here.
+            if(code==KeyEvent.KEYCODE_ALT_LEFT || code==KeyEvent.KEYCODE_ALT_RIGHT)onAltRelease?.invoke(device,at)
+            if(matched)down.remove(id)
+            return matched
+        }
+        if(action!=KeyEvent.ACTION_DOWN)return false
+        if(repeats>0)return matched
+        down.remove(id);return null
     }
-    fun consume(e: KeyEvent) { down[Identity(e.deviceId,e.keyCode)] = e.downTime }
+    fun consume(e:KeyEvent)=claim(e.deviceId,e.keyCode,e.downTime)
+    fun claim(device:Int,code:Int,press:Long) { down[Identity(device,code)]=press }
     fun clear() = down.clear()
 }

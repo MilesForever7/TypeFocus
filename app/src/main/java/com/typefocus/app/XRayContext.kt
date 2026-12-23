@@ -7,7 +7,7 @@ internal object XRayContext {
     data class Part(val index:Int,val id:String,val clazz:String,val collection:Boolean,val box:XRayBox) {
         val tokens=words(id)
     }
-    data class Item(val index:Int,val path:List<Part>,val editable:Boolean,val functional:Boolean)
+    data class Item(val index:Int,val path:List<Part>,val editable:Boolean,val functional:Boolean,val primaryReply:Boolean=false)
     private val camel=Regex("([a-z0-9])([A-Z])")
     private val separator=Regex("[^a-z0-9]+")
     private fun words(id:String):Set<String> = id.substringAfterLast('/')
@@ -39,6 +39,155 @@ internal object XRayContext {
         return clazz.endsWith("Button") || clazz.endsWith("Switch") ||
             clazz.endsWith("CheckBox") || clazz.endsWith("RadioButton") || clazz.endsWith("Tab")
     }
+    /** In-window sheets can leave the entire previous page exposed as clickable.
+     * Require both a broad sibling scrim and a bounded, populated foreground branch.
+     * Never infer modality from bounds alone (ordinary sidebars are not modal).
+     */
+    fun modal(items:List<Item>, viewport:XRayBox, density:Float):Int? {
+        if(viewport.width<=0 || viewport.height<=0 || density<=0)return null
+        val paths=items.flatMap { item->item.path.indices.map { i->item.path.take(i+1) } }.distinctBy { it.last().index }
+        val candidates=paths.mapNotNull { path->
+            val leaf=path.last()
+            val id=leaf.index
+            if(items.any { it.index==id && it.editable } || leaf.collection || leaf.box.width<viewport.width*.45f ||
+                leaf.box.height<80*density || leaf.box.width*leaf.box.height>viewport.width*viewport.height*.87f)return@mapNotNull null
+            val parent=path.dropLast(1).lastOrNull() ?: return@mapNotNull null
+            val scrim=items.any { other->
+                val path=other.path
+                val box=path.last().box
+                path.dropLast(1).lastOrNull()?.index==parent.index && other.index!=id &&
+                    !other.editable && box.contains(leaf.box) && box.width>=viewport.width*.85f &&
+                    box.height>=viewport.height*.75f && items.none { it.path.dropLast(1).any { p->p.index==other.index } }
+            }
+            if(!scrim)return@mapNotNull null
+            val inside=items.filter { other->other.path.dropLast(1).any { it.index==id } && leaf.box.contains(other.path.last().box) }
+            val hasCollection=inside.any { it.path.dropLast(1).any { p->p.collection && leaf.box.contains(p.box) } }
+            val hasEditor=inside.any { it.editable }
+            if(inside.size>=3 && (hasCollection || hasEditor || leaf.has("dialog","sheet","panel","popup")))id else null
+        }
+        return candidates.singleOrNull()
+    }
+    fun primaryReply(id:String,desc:String,text:String):Boolean {
+        val tokens=words(id)
+        return ("reply" in tokens && tokens.any { it in setOf("button","action","btn","comment") }) ||
+            listOf(desc,text).any { v->v.trim().equals("reply",true) || v.trim().startsWith("reply to ",true) }
+    }
+    data class SurfaceAction(val item:Item,val scrollable:Boolean,val countOnly:Boolean,val named:Boolean,
+        val checkable:Boolean=false,val profileKey:String="",val statistic:Boolean=false) {
+        val leaf get()=item.path.last()
+        val box get()=leaf.box
+    }
+    private val number="""[\p{Nd}]+(?:[.,'’\s\u00a0\u202f][\p{Nd}]+)*(?:\s?[kmb万亿])?\+?"""
+    private val metric="""(?:likes?|comments?|reposts?|shares?|saves?|views?|reactions?|votes?|replies|bookmarks?|followers?|plays?|downloads?)"""
+    private val count=Regex("""(?:$number(?:\s+$metric)?|$metric\s*[:·]?\s*$number)""",RegexOption.IGNORE_CASE)
+    private val stat=Regex("""(?:(?:view|show|see)(?: all)?\s+)?(?:$number\s+$metric|$metric\s*[:·]?\s*$number)""",RegexOption.IGNORE_CASE)
+    private val digits=Regex(number,RegexOption.IGNORE_CASE)
+    private val volatileMetric=Regex("""(?i)\b$number(?=\s+$metric\b)|\b$metric\s*[:·]?\s*$number\b""")
+    private val time=Regex("""(?i)\b\d+\s*(?:s|m|h|d|seconds?|minutes?|hours?|days?)\s+ago\b""")
+    // Only for continuity of a badge. Never authorize dispatch with this relaxed identity.
+    fun visualLabel(s:String):Int {
+        if(s.length>160 || s.none { it.isDigit() })return s.hashCode()
+        return time.replace(volatileMetric.replace(s){m->m.value.replace(digits,"#")},"# ago").hashCode()
+    }
+    fun countOnly(text:String,desc:String):Boolean {
+        val labels=listOf(text.trim(),desc.trim()).filter { it.isNotEmpty() }
+        return labels.isNotEmpty() && labels.all { it.length<=64 && (count.matches(it) || stat.matches(it)) }
+    }
+    fun statistic(text:String,desc:String)=listOf(text,desc).any { it.length<=64 && stat.matches(it.trim()) }
+    fun profileKey(text:String,desc:String):String {
+        val s=text.ifBlank { desc }.trim().lowercase(java.util.Locale.ROOT)
+        if(s.length !in 2..80)return ""
+        return s.removePrefix("profile picture of ").removeSuffix("'s profile picture")
+            .removeSuffix(" profile picture").removePrefix("@").takeIf { it.matches(Regex("""[\p{L}\p{N}_.]+""")) }.orEmpty()
+    }
+    private fun SurfaceAction.metricId()=leaf.has("count","counter","stat","stats","badge","total")
+    private fun SurfaceAction.primaryIcon()=!metricId() &&
+        (leaf.has("icon","action","btn","button") && leaf.tokens.any { it in commands } ||
+            leaf.clazz.endsWith("ImageButton") || leaf.has("tab","navigation","nav"))
+    private fun SurfaceAction.protectedNumber()=checkable || item.editable || item.primaryReply || scrollable ||
+        leaf.clazz.endsWith("Switch") || leaf.clazz.endsWith("CheckBox") || leaf.clazz.endsWith("RadioButton") ||
+        item.path.takeLast(4).any { it.has("keypad","dialpad","calculator","digit","numberpad","numpad","pinpad","quantity",
+            "price","amount","rating","stepper","option","choice","calendar","date","pagination","slider","seekbar","timer","size","variant","quantityselector") }
+    private data class Pairing(val value:SurfaceAction,val icon:SurfaceAction,val vertical:Boolean)
+    /** Compact icon + metadata pairs can live in separate layout wrappers. Ambiguous
+     * anonymous items need a repeated pattern, never just a numeric label. */
+    private fun counts(actions:List<SurfaceAction>,d:Float,hidden:MutableMap<Int,String>) {
+        val small=actions.filter { it.box.width in 1f..96*d && it.box.height in 1f..76*d && !it.protectedNumber() }
+        val pairs=mutableListOf<Pairing>()
+        val icons=small.filter { (!it.countOnly || it.primaryIcon()) && !it.leaf.has("count","counter","stat","stats","badge","total","text","label") &&
+            (it.item.functional || it.leaf.has("icon","button","btn","action") || it.leaf.clazz.endsWith("ImageView") || !it.named) }
+        for(v in small) {
+            if(v.primaryIcon())continue
+            val metricId=v.metricId()
+            val caption=v.leaf.has("text","label","caption") && !v.leaf.has("button","action","icon")
+            val anonymous=v.leaf.id.isBlank() && !v.named && !v.leaf.clazz.endsWith("ImageView")
+            if(!v.countOnly && !metricId && !caption && !anonymous)continue
+            if(!v.countOnly && !metricId && v.leaf.tokens.any { it in commands })continue
+            val b=v.box
+            for(vertical in listOf(true,false)){
+                val icon=icons.asSequence().filter { a->
+                    val r=a.box
+                    a.item.index!=v.item.index && a.item.path.first().index==v.item.path.first().index &&
+                        a.item.path.none { it.index==v.item.index } && v.item.path.none { it.index==a.item.index } &&
+                        (if(vertical) abs(b.cx-r.cx)<=12*d && b.top-r.bottom in -6*d..16*d && b.cy>r.cy
+                        else abs(b.cy-r.cy)<=12*d && minOf(abs(b.left-r.right),abs(r.left-b.right))<=16*d &&
+                            (b.left>=r.right-6*d || r.left>=b.right-6*d))
+                }.minByOrNull { if(vertical)abs(it.box.bottom-b.top) else abs(it.box.cx-b.cx) } ?:continue
+                val sameParent=v.item.path.getOrNull(v.item.path.lastIndex-1)?.index==icon.item.path.getOrNull(icon.item.path.lastIndex-1)?.index
+                val narrowRow=sameParent && !vertical && v.item.path.dropLast(1).lastOrNull()?.box?.height?.let{it<=84*d}==true
+                val compactValue=if(vertical)b.height<icon.box.height*.88f else b.width<icon.box.width*.93f
+                if(metricId && (v.countOnly || !v.named || compactValue) || v.statistic && v.countOnly ||
+                    v.countOnly && narrowRow && compactValue && icon.item.functional)
+                    hidden[v.item.index]="secondary count"
+                if(anonymous && (!vertical || !compactValue || !icon.leaf.clazz.endsWith("ImageView")))continue
+                if(compactValue || metricId || v.statistic || v.countOnly && icon.leaf.clazz.endsWith("ImageView"))
+                    pairs.add(Pairing(v,icon,vertical))
+            }
+        }
+        for(p in pairs) {
+            val peers=pairs.filter { q->
+                p.vertical==q.vertical && (if(p.vertical)abs(p.value.box.cx-q.value.box.cx) else abs(p.value.box.cy-q.value.box.cy))<=12*d &&
+                    similar(p.icon.box,q.icon.box) &&
+                    (if(p.vertical)abs(p.value.box.cy-q.value.box.cy) else abs(p.value.box.cx-q.value.box.cx))<=228*d
+            }.distinctBy { it.icon.item.index }
+            val known=peers.count { it.value.countOnly || it.value.metricId() }
+            val anonymousRun=p.vertical && peers.size>=4 && peers.all {
+                it.icon.leaf.clazz.endsWith("ImageView") && !it.value.named && it.value.leaf.id.isBlank() &&
+                    it.value.box.height<it.icon.box.height*.84f && abs(it.value.box.width-it.icon.box.width)<=8*d
+            }
+            if(peers.size>=3 && known>=2 || anonymousRun)
+                hidden[p.value.item.index]="repeated action statistic"
+        }
+    }
+    fun secondary(actions:List<SurfaceAction>,density:Float):Map<Int,String> {
+        if(density<=0)return emptyMap()
+        val hidden=linkedMapOf<Int,String>()
+        counts(actions,density,hidden)
+        val parents=actions.flatMap { a->a.item.path.dropLast(1).map { it.index to a } }.groupBy({it.first},{it.second})
+        for(a in actions) {
+            val item=a.item
+            if(item.editable || item.primaryReply || a.checkable)continue
+            val path=item.path;val leaf=path.last()
+            val descendants=parents[item.index].orEmpty()
+            val scope=path.dropLast(1).lastOrNull { it.collection }
+            if((a.scrollable || leaf.collection) && descendants.size>=2)hidden[item.index]="collection container"
+            else if(scope!=null && !a.named && !item.functional && leaf.box.width>=scope.box.width*.65f &&
+                leaf.box.height>=180*density && descendants.none { it.item.editable })
+                hidden[item.index]="content surface"
+            else if(!a.named && !item.functional && !a.scrollable && !leaf.row() &&
+                descendants.size>=2 && descendants.all { it.item.index in hidden || it.item.functional || it.leaf.clazz.endsWith("ImageView") } &&
+                (leaf.has("wrapper","container","buttons","toolbar","actions") || descendants.any { it.item.index in hidden }))
+                hidden[item.index]="action wrapper"
+            if(a.profileKey.isNotEmpty() && path.none { it.has("story","stories") } && leaf.has("avatar","portrait","pic","photo","picture") &&
+                !leaf.has("story","stories","edit","change","add") && actions.any { other->
+                    other.item.index!=item.index && other.profileKey==a.profileKey &&
+                        other.leaf.has("username","author","handle","name") && !other.item.editable &&
+                        other.item.path.dropLast(1).lastOrNull()?.index==path.dropLast(1).lastOrNull()?.index &&
+                        other.box.expand(18*density).overlaps(a.box)
+                })hidden[item.index]="same profile"
+        }
+        return hidden
+    }
     private data class Branch(val scope:Part,val part:Part,val items:List<Item>)
     private fun similar(a:XRayBox,b:XRayBox):Boolean {
         if(a.width<=0 || a.height<=0 || b.width<=0 || b.height<=0) return false
@@ -65,7 +214,7 @@ internal object XRayContext {
     fun hidden(items:List<Item>,density:Float):Map<Int,String> {
         if(density<=0f) return emptyMap()
         val result=linkedMapOf<Int,String>()
-        fun hide(item:Item,why:String) { if(!item.editable) result.putIfAbsent(item.index,why) }
+        fun hide(item:Item,why:String) { if(!item.editable && !item.primaryReply) result.putIfAbsent(item.index,why) }
         for(item in items) {
             val path=item.path
             // Explicit semantic row/tile markers, not just the name of the containing screen.
@@ -111,8 +260,17 @@ internal object XRayContext {
                     branch.items.all { it.functional }
                 val contentEvidence=branch.items.any { !it.functional && !it.editable } ||
                     branch.part.row() && (branch.part.comment() || branch.part.picker())
+                val replyRows=branches.filter { b->
+                    b.part.box.width>=b.scope.box.width*.62f && b.part.box.height in 28*density..240*density &&
+                        b.items.any { it.primaryReply } && b.items.any { !it.primaryReply && !it.editable } &&
+                        b.items.none { it.editable }
+                }.sortedBy { it.part.box.top }
+                val repeatedReplies=branch in replyRows && replyRows.size>=2 &&
+                    replyRows.zipWithNext().all { (a,b)->a.part.box.bottom<=b.part.box.top+4*density }
                 when {
-                    commentContext && vertical && wide && !controlBand && contentEvidence && (itemEvidence || matching.size>=3) ->
+                    repeatedReplies -> branch.items.forEach { hide(it,"repeated reply group") }
+
+                    commentContext && vertical && wide && !controlBand && (contentEvidence || branch.items.any { it.primaryReply }) && (itemEvidence || matching.size>=3 || branch.items.any { it.primaryReply }) ->
                         branch.items.forEach { hide(it,"repeated comment row") }
                     pickerContext && tile && !controlBand && contentEvidence && (itemEvidence || matching.size>=4 && horizontal && vertical) ->
                         branch.items.forEach { hide(it,"repeated picker tile") }

@@ -31,6 +31,7 @@ internal class InputFocusEngine(
         var before: String = "", var polls: Int = 0, var lastMethod: String = "native",
         var sparseRetries: Int = 0, var largeRetry: Boolean = false, var staleRetries: Int = 0,
         var transitionPolls: Int = 0, var transitionTarget: Key? = null,
+        var initialField: SC.Box?=null,
         val used: MutableList<Pair<Key,SC.Item>> = mutableListOf(), val focusTried: MutableSet<String> = mutableSetOf())
     private var generation = 0L
     private var pending: Runnable? = null
@@ -38,6 +39,7 @@ internal class InputFocusEngine(
     private var retainedAlt: Node? = null
 
     fun cancel() {
+        searchActive=false
         generation++
         pending?.let { main.removeCallbacks(it) }; pending = null
         release()
@@ -46,6 +48,8 @@ internal class InputFocusEngine(
         retained?.recycle(); retained = null
         retainedAlt?.recycle(); retainedAlt = null
     }
+    private var searchActive=false
+    fun userInput(){ if(searchActive)cancel() }
     fun start(allowOpeners: Boolean) {
         cancel()
         val a = Attempt(generation, SystemClock.uptimeMillis()+2000L, allowOpeners)
@@ -65,6 +69,18 @@ internal class InputFocusEngine(
     }
     private fun finish(a: Attempt, text: String) {
         if (a.token != generation) return
+        a.current?.let {
+            val status=when{
+                text.startsWith("SEARCH DESTINATION")->"Search editor changed and focused"
+                text.startsWith("FOCUSED") || text.startsWith("ALREADY FOCUSED")->"Editor focused · destination unverified"
+                text.startsWith("SEARCH UNVERIFIED")->"Search transition unverified"
+                text.startsWith("TIMEOUT")->"Scan timed out"
+                text.startsWith("INCOMPLETE")->"Partial scan"
+                text.startsWith("NO PROGRESS")->"No progress"
+                else->"No verified focus"
+            }
+            Insights.note("Focus",it.pkg,it.window,"$status · clicks=${a.clicks}")
+        }
         cancel()
         report(text)
     }
@@ -76,7 +92,7 @@ internal class InputFocusEngine(
         return n.isEnabled && n.isVisibleToUser && !n.isPassword && b.width() >= 4 && b.height() >= 4
     }
     private fun short(s: CharSequence?) = if (s != null && s.length <= 80) s.toString() else ""
-    private fun item(n: Node, index: Int, parent: Int): SC.Item {
+    internal fun item(n: Node, index: Int, parent: Int): SC.Item {
         val rect=Rect(); n.getBoundsInScreen(rect)
         val ed=n.isEditable; val set=action(n,Node.ACTION_SET_TEXT)
         val cls=n.className?.toString().orEmpty(); val password=n.isPassword
@@ -144,6 +160,36 @@ internal class InputFocusEngine(
                     (old=="com.android.settings" && new=="com.android.settings.intelligence"))
         } catch(_: PackageManager.NameNotFoundException) { false }
     }
+    // A selected Instagram tab can focus a preview editor without opening search.
+    // Never tap the tab twice or use the editor's coordinates as a fallback.
+    private fun searchStep(a:Attempt,root:Node,k:Key,n:Node):Boolean {
+        if(!a.allowOpeners || k.pkg!=FlowRules.IG || !n.isFocused || !real(n) || !visible(n) ||
+            key(n)!=k || a.lastIntent==SC.Intent.COMPOSER)return false
+        val current=item(n,0,-1)
+        if(SC.intent(current)!=SC.Intent.SEARCH)return false
+        val frame=Rect().also(root::getBoundsInScreen)
+        if(frame.isEmpty)return false
+        val b=current.box
+        val empty=n.isShowingHintText || n.text.isNullOrEmpty()
+        if(a.initialField!=null){
+            val changed=a.initialField?.let { !it.overlaps(b) }==true
+            if(changed || action(n,Node.ACTION_LONG_CLICK))
+                finish(a,"SEARCH DESTINATION: editor changed and focused")
+            else if(empty && a.polls++<2)later(a,85){scan(a)}
+            else finish(a,"SEARCH UNVERIFIED: unchanged preview")
+            return true
+        }
+        if(!InspectionPolicy.fieldDrilldown(k.pkg,true,current.click,empty,
+            b.r-b.l>=frame.width()*.52,b.t>=frame.top && b.b<frame.top+frame.height()*.32,
+            action(n,Node.ACTION_LONG_CLICK),n.isPassword || !current.safe))return false
+        if(a.clicks>0 && (a.lastIntent!=SC.Intent.SEARCH || a.clicks!=1))return false
+        if(!n.refresh() || !n.isFocused || !visible(n) || !real(n) || key(n)!=k ||
+            !SC.stableEditor(current,item(n,0,-1)) || !action(n,Node.ACTION_CLICK) ||
+            (!n.isShowingHintText && !n.text.isNullOrEmpty()) || action(n,Node.ACTION_LONG_CLICK))return false
+        a.initialField=b;a.lastIntent=SC.Intent.SEARCH
+        click(a,n,k,"search editor","open focused search")
+        return true
+    }
     private fun scan(a: Attempt) {
         val root=root() ?: run {
             if(a.waiting && a.polls++<3) { later(a,120){scan(a)}; return }
@@ -151,7 +197,7 @@ internal class InputFocusEngine(
         }
         val k=key(root)
         if(k.pkg.isBlank()) {root.recycle(); return finish(a,"NO PACKAGE")}
-        if(a.origin==null) { a.origin=k; a.current=k }
+        if(a.origin==null) { a.origin=k; a.current=k; searchActive=k.pkg==FlowRules.IG }
         val old=a.current!!
         if(a.transitionTarget!=null && k!=a.transitionTarget) { root.recycle(); return finish(a,"CANCELLED: system search window changed") }
         if(k!=old) {
@@ -180,6 +226,9 @@ internal class InputFocusEngine(
             val isReal=key(f)==k && visible(f) && real(f) && f.isFocused
             val matches= !a.waiting || a.lastIntent==SC.Intent.OTHER || SC.intent(item(f,0,-1))==a.lastIntent ||
                 SC.intent(item(f,0,-1))==SC.Intent.OTHER
+            if(!password && isReal && matches && searchStep(a,root,k,f)){
+                f.recycle();root.recycle();return
+            }
             f.recycle()
             if(password || isReal) {
                 root.recycle()
@@ -203,9 +252,14 @@ internal class InputFocusEngine(
             // Some embedded trees do not implement findFocus correctly; check the actual tree too.
             val already=result.fields.firstOrNull { it.native && t.items[it.index].focused }
             if(already!=null) {
+                if(searchStep(a,root,k,t.entries[already.index].node))return
                 if(a.waiting && a.lastIntent!=SC.Intent.OTHER && already.intent!=SC.Intent.OTHER && already.intent!=a.lastIntent)
                     return finish(a,"ANOTHER FIELD FOCUSED | $detail")
                 return finish(a,if(a.waiting) "FOCUSED (${a.lastMethod}) | $detail" else "ALREADY FOCUSED | $detail")
+            }
+            if(a.initialField!=null) {
+                if(a.polls++<2)later(a,85){scan(a)} else finish(a,"SEARCH UNVERIFIED: editor not focused")
+                return
             }
             if(a.waiting) {
                 if(state(t)==a.before || (result.fields.isEmpty() && result.openers.isEmpty())) {
@@ -268,7 +322,9 @@ internal class InputFocusEngine(
                     (n.refresh() && visible(n) && real(n) && n.isFocused)
             } finally {f?.recycle()}
         } finally {r.recycle()}
-        if(success) finish(a,"FOCUSED (native) | $detail") else fallback(a,k,detail)
+        if(success && k.pkg==FlowRules.IG && a.lastIntent==SC.Intent.SEARCH && a.allowOpeners){
+            release();scan(a)
+        } else if(success) finish(a,"FOCUSED (native) | $detail") else fallback(a,k,detail)
     }
     private fun fallback(a: Attempt,k: Key,detail: String) {
         val n=retained ?: return finish(a,"NO TARGET | $detail")

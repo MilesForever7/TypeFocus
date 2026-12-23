@@ -1,0 +1,326 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TypeFocus • Playground</title>
+<style>
+*{box-sizing:border-box}body{--paper:#fff1e2;--ink:#191713;--soft:#f5e4d3;--line:#e4cdbb;--muted:#69564b;--accent:#ffbb91;margin:0;background:#24221f;color:var(--ink);font:15px/1.36 system-ui,sans-serif}main{max-width:440px;margin:3vh auto;background:var(--paper);padding:16px;border-radius:24px;min-height:425px}button,input{font:inherit;color:inherit}button{background:none;border:0;cursor:pointer;text-align:left;padding:0;touch-action:manipulation}button:focus-visible,input:focus{outline:3px solid #147952}header,.line,.bar,.row{display:flex;align-items:center;gap:10px}header{justify-content:space-between;margin-bottom:12px}header strong{letter-spacing:-.7px;font-size:19px}small,footer,p{color:var(--muted)}small{font-size:12px}h1,h2,p{margin:0}h1{font-size:28px;letter-spacing:-1.2px}h2{font-size:19px;letter-spacing:-.5px}p{font-size:14px;margin-top:4px}.hero{background:var(--accent);padding:15px;border-radius:17px;color:#191713}.hero p,.hero small{color:#493527}.hero small{font-weight:700;letter-spacing:1px;font-size:11px}.cta{display:block;background:#191713;color:#fff1e2;border-radius:12px;font-weight:650;text-align:center;padding:12px;width:100%;margin-top:12px}.row{width:100%;padding:11px 5px;border-bottom:1px solid var(--line)}.grow{flex:1}.row b{display:block;font-size:15px}.chip{background:#f9f7ef;color:#11684f;border:1.5px solid currentColor;border-radius:7px;display:inline-grid;place-items:center;min-width:26px;height:26px;font-weight:750;font-size:13px}.box{background:var(--soft);border-radius:15px;padding:12px;margin:12px 0}.bar{flex-wrap:wrap;gap:7px}.key{border:1px solid var(--line);border-bottom-width:3px;background:var(--paper);border-radius:11px;min-width:43px;padding:10px 12px;text-align:center;font-weight:650;user-select:none;-webkit-user-select:none}.key:active{background:var(--accent);color:#191713;transform:translateY(2px)}.bubble{padding:10px 13px;background:var(--paper);border-radius:15px 15px 15px 3px;width:fit-content;margin:6px 0}.hint{font-size:13px;margin:10px 0;min-height:18px;color:var(--muted)}footer{font-size:12px;margin-top:15px}input{width:100%;background:var(--paper);border:1px solid var(--line);padding:11px;border-radius:13px;margin-top:9px}.ok{background:#e2eee7;color:#154d3e;border-radius:14px;padding:15px;margin:12px 0}.ok p{color:inherit}.progress{height:4px;border-radius:3px;background:#ffffff80;overflow:hidden;margin-top:12px}.progress div{background:#191713;height:100%}aside{max-width:430px;color:#e4cdbb;font-size:13px;padding:0 14px 16px;margin:auto} @media(max-width:470px){main{margin:0 auto 12px;border-radius:0}}@media(prefers-color-scheme:dark){body{--paper:#191713;--ink:#fff1e2;--muted:#d0bbaa;--soft:#302721;--line:#554439}.cta{background:#ffbb91;color:#191713}.hero .cta{background:#191713;color:#fff1e2}}
+
+button{position:relative;user-select:none;-webkit-user-select:none;touch-action:manipulation}button:active{transform:scale(.96)}.hero{position:relative;overflow:hidden}.hero p{max-width:74%}.logo{position:absolute;right:20px;top:20px;transform:rotate(11deg);background:#fff1e2;border:2px solid;border-radius:14px;box-shadow:0 5px #191713;padding:10px 14px;font-weight:900;font-size:28px}.group{margin:17px 0 2px;font-size:11px;font-weight:800;letter-spacing:1.4px;color:var(--muted)}.chip{min-width:31px;height:31px;border-radius:10px;border:0;background:#f9dfc9;color:#592f21}.done{background:#12664e;color:#fff}.guide{background:#ffbb91;color:#211914;padding:10px 12px;border-radius:13px;font-weight:650;font-size:14px;min-height:56px;display:flex;align-items:center}.win{background:#cfecd8;color:#144933}#stage{margin:10px 0;height:clamp(280px,45vh,350px);border-radius:16px;overflow:hidden;position:relative;background:#0e1a20;color:white;display:flex;flex-direction:column;isolation:isolate}.top,.compose,.tabs,.line,.end{display:flex;align-items:center;gap:7px}.end{justify-content:space-between}.top,.compose{background:#1d2c33;padding:8px;z-index:1}.avatar{background:#ffbb91;color:#382419;font-weight:800;border-radius:50%;width:33px;height:33px;display:grid;place-items:center;flex:none}.top small{color:#b0c8c2;display:block;font-size:11px}svg{width:21px;height:21px;vertical-align:middle;stroke:currentColor;stroke-width:1.8;fill:none;stroke-linejoin:round;stroke-linecap:round}.chat{flex:1;overflow:auto;background-image:radial-gradient(#2b393e 1px,transparent 1px);background-size:17px 17px;padding:8px 11px}.bubble{background:#233740;max-width:84%;margin:4px 0;padding:7px 10px;font-size:14px;animation:pop .18s;overflow-wrap:anywhere}.mine{margin-left:auto;background:#065d50;border-radius:12px 3px 12px 12px}.bubble small{color:#abd2c4;font-size:10px;margin-left:9px}.compose{gap:3px;background:#101b21}.compose input{min-width:0;flex:1;margin:0;border:none;background:#24363e;outline-color:#5bdfa7;border-radius:20px;padding:10px}.compose input::placeholder{color:#c0ccc9}.ctrl{display:grid;place-items:center;height:35px;width:33px}.mic{background:#36d697;color:#09261c;border-radius:50%;width:36px}.tag{background:#fffbef;color:#11684f;border:1.5px solid #167952;font-size:12px;line-height:18px;min-width:19px;border-radius:6px;font-weight:850;animation:pop .18s;display:inline-block;text-align:center;pointer-events:none}.ctrl .tag{position:absolute;top:-6px;right:-2px}.sheet{position:absolute;inset:auto 0 0;padding:13px;background:#27383e;border-radius:17px 17px 0 0;box-shadow:0 -90px 130px #0008;z-index:5;max-height:100%;overflow:auto;animation:up .22s}.sheet .row,.item{border-bottom:1px solid #ffffff1c;padding:10px 6px}.sheet .row{justify-content:space-between}.sheet .end{color:#ffbb91}.outline{outline:3px dashed #ffba80!important}.toast{position:absolute;z-index:9;top:40%;left:7%;right:7%;text-align:center;color:#281a11;background:#ffdfba;padding:11px;border-radius:11px;box-shadow:0 4px 24px #0004;pointer-events:none;font-weight:650;font-size:14px;animation:pop .2s}.wall{background:radial-gradient(ellipse at 80% 140%,#f4b380,transparent 60%),linear-gradient(145deg,#173d43,#377b75);height:100%;padding:13px;overflow:auto}.clock{font-size:37px;font-weight:300;text-align:center;letter-spacing:-2px}.note{background:#fff8ee;color:#29231e;border-radius:17px;padding:11px;margin:7px auto;animation:drop .55s both;overflow-wrap:anywhere;font-size:14px}.note+.note{animation-delay:.25s}.note button{color:#08684f;font-weight:750;margin-top:6px}.tabs{justify-content:space-around;background:#213239;padding:10px 2px}.tabs button{font-size:13px;padding:5px}.active{color:#68e3b8;border-bottom:2px solid}.item{display:flex;align-items:center;gap:9px;flex:1;padding:3px 13px;min-height:31px}.item .avatar{width:26px;height:26px;font-size:12px}.item:nth-child(odd) .avatar{background:#b5e3d0}.item .tag{margin-left:auto}.recording{background:#ff8f82!important;animation:pulse .65s alternate infinite}#paper{height:100%;overflow:auto;color:#302118;background:#f8dcbd;padding:19px;scrollbar-width:thin}#paper p{margin:15px 0;font:18px/1.55 Georgia,serif;color:#342216}#paper h2{font:bold 29px/1.04 Georgia,serif}.reel{flex:1;position:relative;overflow:hidden;background:linear-gradient(#243f62,#de8158 78%);animation:up .3s}.sun{position:absolute;left:50%;transform:translateX(-50%);top:13%;width:126px;height:126px;background:#ffcf83;border-radius:50%;box-shadow:0 0 50px #ffba7099}.hill{position:absolute;bottom:0;width:200%;height:75%;background:#284654;clip-path:polygon(0 33%,13% 6%,28% 43%,40% 18%,50% 33%,63% 6%,78% 43%,90% 18%,100% 33%,100% 100%,0 100%);animation:pan 12s linear infinite}.hill.near{height:54%;background:#12272e;animation-duration:5s}.paused *{animation-play-state:paused!important}.disc{height:148px;width:148px;position:absolute;top:11%;left:calc(50% - 74px);border-radius:50%;background:radial-gradient(circle,#fff 3%,#e17761 4% 27%,transparent 28%),repeating-radial-gradient(#19151d 0 4px,#39363d 5px 6px);animation:turn 3s linear infinite}.disc:before{content:'TF';position:absolute;top:34%;left:44%;font-size:12px;font-weight:bold}.caption{position:absolute;bottom:0;left:0;right:0;padding:28px 17px 15px;background:linear-gradient(transparent,#000b)}.caption p{color:#fff;font-weight:650}.pause{position:absolute;top:38%;left:43%;background:#161515bc;padding:14px 19px;border-radius:45px;font-size:22px}.reel button{position:absolute;inset:0;width:100%;height:100%}.strip{padding:7px;text-align:center;background:#235643;color:#c8f3da;font-size:12px}.key{min-width:39px;min-height:39px;padding:7px 11px}.key:first-child,#next{background:var(--ink);color:var(--paper);border-color:var(--ink)}#next{padding:8px 14px;border-radius:10px;font-weight:bold;flex:none}footer{gap:10px}#foot{max-width:300px}aside{font-size:12px}.key:active{background:#ffbb91;color:#191713}@keyframes pop{from{opacity:0;transform:scale(.9)}}@keyframes up{from{transform:translateY(90%)}}@keyframes drop{0%{opacity:0;transform:translateY(-200%)}72%{transform:translateY(5px)}100%{transform:none}}@keyframes pan{to{transform:translateX(-50%)}}@keyframes turn{to{transform:rotate(360deg)}}@keyframes pulse{to{box-shadow:0 0 0 5px #ff888844}}
+@media(max-height:510px){main{padding:8px;min-height:0;margin:0 auto}header{margin-bottom:5px}.guide{min-height:33px;padding:6px 9px;font-size:13px}#stage{height:calc(100dvh - 179px);min-height:216px;margin:6px 0}.top,.compose{padding:4px 7px}.bubble{font-size:13px;padding:5px 8px}.clock{font-size:20px}.note{padding:7px}footer{margin-top:5px}.key{padding:5px 8px;min-height:34px}.tabs{padding:3px}.item{min-height:28px}.hero{padding:12px}}@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+.key{touch-action:none}.ctrl{touch-action:manipulation}.wall small{color:#665849}.item{width:100%}.guide{font-size:14px}#stage .tag{font-variant-numeric:tabular-nums}.sheet .row{display:flex}#stage button{color:inherit}.wall .note button{color:#08684f}#stage .mic,#stage .avatar{color:#191713}#stage .tabs .active{color:#68e3b8}@media(max-height:510px){.guide{font-size:13px}.key{min-width:34px}.dock{gap:4px}} main{margin:0 auto;border-radius:0;min-height:0}body{background:var(--paper)}aside{color:var(--muted);padding:6px 12px 18px;margin:auto}.key{touch-action:none}.bar{gap:5px}.key{min-width:32px}#stage .ctrl{min-width:30px}.chat{min-height:0}.row small{font-size:12px}.item{text-align:left}#stage{height:clamp(220px,calc(100dvh - 193px),365px)}.note input{font-size:16px}.hero p{max-width:72%}@media(max-width:355px){.logo{font-size:21px;right:11px}.hero h1{font-size:24px}.key{padding:6px 8px}.tabs button{font-size:12px}.top{gap:4px}} .lessonbar{display:flex;justify-content:space-between;gap:3px;position:sticky;top:0;z-index:15;background:var(--paper);padding:2px 0}.lessonbar button{font-size:13px;padding:4px 7px;min-height:40px;border-radius:12px}.lessonbar #next{background:var(--accent);color:var(--ink);font-weight:700}#foot{font-size:12px}
+@media(max-height:470px){.lessonbar{margin:0}.lessonbar button{min-height:36px}#stage{height:clamp(184px,calc(100dvh - 177px),290px)}.guide{font-size:12px;padding:5px 8px}}
+/* The dock and header get their measured heights first. Only the middle
+   panel shrinks, with scrolling inside the active list or chat. */
+main.session{
+ display:grid;height:100vh;height:100dvh;min-height:0;margin:0 auto;
+ grid-template-rows:auto auto minmax(0,1fr) auto auto;
+ grid-template-columns:minmax(0,1fr);gap:5px;padding:7px 9px;
+}
+main.session+aside{display:none}
+.session .lessonbar,.session footer,.session #stage{margin:0}
+.session #stage{height:auto;min-height:0}
+.session #dock{gap:4px}
+.session #dock:empty{display:none}
+.session .lessonbar{position:static}
+.session .guide{min-height:0}
+.session .pending{visibility:hidden}
+.session #stage.list{overflow-y:auto}
+.session .list .tabs{position:sticky;top:0;z-index:2;flex-shrink:0}
+.session .list .item{flex:1 0 28px}
+.session .compose,.session .top{flex-shrink:0}
+.session .compose input{height:38px;font-size:15px}
+.session .compose .ctrl{flex:none}
+.session .compose{gap:2px}
+.session .note.reply{animation:none;margin:0}
+.session .reply input{height:40px;margin:6px 0 0;border-radius:20px}
+/* Reserve the badge slots before reveal so neither notification shifts. */
+.session .notice .tag{visibility:hidden}
+.session .notice.showKeys .tag{visibility:visible}
+.session .notice .note button{display:inline-flex;align-items:center;gap:6px}
+.session .notice .note button .tag{display:inline-grid}
+.session #next .shortcut{display:block;font-size:10px;font-weight:600;line-height:1.1}
+.session #next{line-height:1.1}
+.session #stage.alerts{container-type:size}
+@container (max-height:255px){
+ .session .notice{padding:5px 8px}
+ .session .notice .note{font-size:13px;padding:5px 8px;margin:4px 0}
+ .session .notice .clock{font-size:19px}
+ .session .notice .note button{padding:0;margin:2px 0 0}
+}
+.session .sheet{padding:8px}
+.session .sheet .row{padding:6px}
+@media(max-height:430px){
+ .session footer{display:none}
+ main.session{padding:4px 7px;gap:4px;grid-template-rows:auto auto minmax(0,1fr) auto}
+ .session .lessonbar button{min-height:32px}
+ .session #dock .key{min-height:32px;padding:4px 7px;font-size:12px}
+ .session .tabs button{padding:2px}
+ .session .list .item{flex-basis:26px;min-height:26px;padding:1px 9px;font-size:13px}
+ .session .item .avatar{height:22px;width:22px}
+ .session .top{padding:3px 7px}
+}
+</style><main id="app"></main><aside>Use your keypad or tap the practice keys. These are simulations with default bindings. No real messages, mic access or changes to your shortcuts.</aside><script>
+const $=id=>document.getElementById(id),paths={
+phone:'M5 3l4 1 1 5-3 2q2 4 6 6l2-3 5 1 1 4q-1 3-6 2Q4 17 3 7q0-3 2-4Z',camera:'M3 7h5l2-3h4l2 3h5v13H3ZM8 13a4 4 0 1 0 8 0 4 4 0 1 0-8 0',clip:'M8 13l7-7a3 3 0 0 1 4 4L9 20a5 5 0 0 1-7-7L13 2M6 15l10-10',more:'M12 4v1m0 6v1m0 6v1',send:'M3 3l18 9-18 9 4-9ZM7 12h14',mic:'M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0ZM5 11a7 7 0 0 0 14 0M12 18v4',smile:'M2 12a10 10 0 1 0 20 0 10 10 0 1 0-20 0M8 9h.1m7.9 0h.1M8 15q4 4 8 0'}
+const icon=k=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+paths[k]+'"/></svg>',pick=a=>a[Math.floor(Math.random()*a.length)],keys='QWERTY',tag=k=>'<span class="tag">'+k+'</span>'
+const lessons=[['Seen at 2 AM','Focus, type and send'],['Double trouble','Reply from notifications'],['X-Ray vision','Essential and Extended'],['Pick a row','Horizontal tabs and vertical lists'],['Hold my playlist','Long press and a fresh menu'],['Teach me, genius','Teach a key • optional preview'],['Mic check','Map a point and hold'],['Doomscroll responsibly','Page scrolling'],['One more Reel','Scroll and pause video']]
+let done=new Set(),memory=false,id=-1,phase='',jobs=[],pulse,timeout,stage,tab=0,idx=0,assigned='',chosen='',marks=false,ext=false,won=false,holdStart=0,held='',last=0,readyAt=0
+try{done=new Set(JSON.parse(localStorage.getItem('tfpg2')||'[]'))}catch{}
+const later=(fn,t)=>jobs.push(setTimeout(fn,t))
+function clear(){jobs.forEach(clearTimeout);jobs=[];clearInterval(pulse);clearTimeout(timeout);held='';readyAt=last=0}
+let embedded=false,seq=0,credited=false
+function traceLesson(action){if(embedded&&id>=0)document.title='tf/'+action+'/'+id+'/'+(++seq)}
+function home(){clear();if(embedded){traceLesson('lessons');return}id=-1;$('app').className='';let n=lessons.findIndex((_,i)=>!done.has(i));$('app').innerHTML='<header><strong>TypeFocus</strong><small>'+done.size+' / 9 practised</small></header><div class="hero"><div class="logo">Fn</div><small>THE FOUR-INCH EDITION</small><h1>Playground</h1><p>Two thumbs. Nine tiny missions. Zero awkward texts to your ex.</p><button class="cta" onclick="start('+Math.max(0,n)+')">'+(n<0?'Play again':done.size?'Continue · '+lessons[n][0]:'Start with a chat')+'</button></div>'+lessons.map(([t,s],i)=>([0,2,5,7].includes(i)?'<div class="group">'+({0:'01　GET TALKING',2:'02　FIND YOUR WAY',5:'03　MAKE IT YOURS',7:'04　READY TO SCROLL'})[i]+'</div>':'')+'<button class="row" onclick="start('+i+')"><span class="chip '+(done.has(i)?'done':'')+'">'+(done.has(i)?'✓':i+1)+'</span><span class="grow"><b>'+t+'</b><small>'+s+'</small></span>›</button>').join('')+'<footer class="end"><label><input style="width:auto" type="checkbox" '+(memory?'checked':'')+' onchange="memory=this.checked"> Hide list badges</label><button onclick="done.clear();save();home()">Reset progress</button></footer>';window.scrollTo(0,0)}
+function resetProgress(){if(confirm('Clear practice progress? Your real shortcuts stay as they are.')){done.clear();save();home()}}
+function save(){try{localStorage.setItem('tfpg2',JSON.stringify([...done]))}catch{}}
+function hint(s){$('guide').textContent=s}
+function toast(s){$('toast')?.remove();let t=document.createElement('div');t.id='toast';t.className='toast';t.textContent=s;stage.append(t);clearTimeout(timeout);timeout=setTimeout(()=>t.remove(),2100)}
+function dock(...a){$('dock').innerHTML=a.map(k=>'<button class="key" data-key="'+k+'">'+k+'</button>').join('')}
+function credit(){if(!credited){credited=true;traceLesson('complete')}done.add(id);save();$('next').hidden=false;$('foot').textContent='✓ Practised · Keep exploring'}
+function finish(s){won=true;credit();$('guide').className='guide win';hint('✓ '+s);if(id!==2)dock('Replay')}
+function start(i,source='open'){clear();if(!Number.isInteger(i)||i<0||i>8)return home();id=i;focusSerial=0;$('app').className='session';credited=false;traceLesson(source);idx=tab=0;marks=ext=won=false;phase='';assigned=chosen='';window.scrollTo(0,0)
+$('app').innerHTML='<header class="lessonbar"><button id="lessons">‹ Lessons</button><button id="restart">↻ Restart</button><button id="next">'+(i===8?'Finish':'Next ›')+'<span class="shortcut">Fn + N</span></button></header><div class="guide" id="guide" aria-live="polite"></div><div id="stage"></div><div class="bar" id="dock"></div><footer class="end"><span id="foot">'+(i+1)+' / 9 · '+lessons[i][0]+'</span></footer>'
+stage=$('stage');if(i===3)stage.classList.add('list')
+$('lessons').onclick=()=>home()
+$('restart').onclick=()=>start(i,'restart')
+$('next').onclick=()=>i===8?home():start(i+1,'next')
+if([0,2,5,6].includes(id)){chat();if(id===0){phase='focus';hint('Press Alt + Space to jump into the chat.');dock('Alt + Space');nag()}else intro()}
+if(i===1){stage.classList.add('alerts');phase='shade';hint('Alt + Space reveals replies.');dock('Alt + Space');notices()}
+if(i===3){phase='tabs';hint('Press B for General. Tabs run A, B, C across.');rows()}
+if(i===4){phase='track';hint('Hold Fn + W on the second track. Release when the menu appears.');tracks()}
+if(i>=7){phase='ready';hint('Hold Alt for the triple pulse, then hit Fn. Or try the double Alt gesture.');dock('Hold Alt','Fn','Double Alt + Fn');if(i===7)paper();else reel()}
+}
+function bubble(s,m=false){let b=document.createElement('div');b.className='bubble'+(m?' mine':'');b.textContent=s;b.insertAdjacentHTML('beforeend','<small>now'+(m?' ✓✓':'')+'</small>');$('chat').append(b);$('chat').scrollTop=9999}
+function chat(){
+const person=({0:'Mridul',2:'Lakshit',3:'Mridul',5:'Ishika',6:'Himanshu'})[id]||'Mridul'
+stage.innerHTML='<div class="top"><button data-act="profile" aria-label="Profile" class="avatar ctrl">'+person[0]+'</button><div class="grow"><b>'+person+'</b><small id="status">online · probably lying</small></div>'+control('phone')+control('more')+'</div><div class="chat" id="chat"></div><div class="compose">'+control('smile')+'<input id="draft" placeholder="Message" maxlength="240" autocomplete="off" '+(id===0?'':'readonly')+'>'+control('clip')+control('camera')+control('mic')+'</div>'
+if(embedded&&id===0){$('draft').readOnly=true;$('draft').onclick=()=>focusChat()}
+if(id===0){bubble('Bro, I bought a phone with a whole keyboard.');bubble('She still replied with just “k”. Where do I claim the refund?')}
+else if(id===5){bubble('Send me the group photo?');bubble('Which one?',true);bubble('The one where I look candid. Take 47.')}
+else if(id===6){bubble('Explain it in a voice note.');bubble('How long have you got?',true);bubble('Under 10 seconds. I’m your friend, not a podcast subscriber.')}
+else if(id===3){bubble('I have a six-pack.');bubble('Since when?',true);bubble('Since the Swiggy guy arrived. Diet Coke.')}
+else{bubble('You coming over for a quickie?');bubble('A quick WHAT?',true);bubble('A quick game of FIFA. Get your mind out of the group chat.')}
+$('draft').oninput=()=>{if(id===0&&phase==='focus')focusChat();if(id===0)stage.querySelector('[data-act=mic]').innerHTML=icon($('draft').value?'send':'mic')}
+}
+function control(k){return '<button aria-label="'+k+'" data-act="'+k+'" class="ctrl '+(k==='mic'?'mic':'')+'">'+icon(k)+'</button>'}
+function nag(){later(()=>{if(!won&&id===0&&['focus','type'].includes(phase))bubble(pick(['Is it that tough, really bro?','Bro, even my OTP got here before you did.','I’ve seen faster replies from an Indian government website.']))},8500)}
+let focusSerial=0
+function nativeBounds(i,serial){
+ if(!embedded||id!==i||serial!==focusSerial||!['focusing','type'].includes(phase))return null
+ const draft=$('draft')
+ if(!draft)return null
+ const r=draft.getBoundingClientRect()
+ if(r.width<1||r.height<1||r.left<0||r.top<0||r.bottom>innerHeight+1||r.right>innerWidth+1)return null
+ return [r.left,r.top,r.width,r.height,innerWidth,innerHeight]
+}
+function nativeFocus(i,serial,ok){
+ if(!embedded||id!==i||serial!==focusSerial||!['focusing','type'].includes(phase))return
+ $('guide').classList.remove('pending');$('dock').classList.remove('pending')
+ if(!ok){phase='focusing';hint('Press Alt + Space again to focus.');dock('Alt + Space');return}
+ phase='type'
+}
+function nativeSend(i,serial,value){
+ if(!embedded||id!==i||serial!==focusSerial||phase!=='type')return false
+ send(value);return phase==='sent'
+}
+function focusChat(){
+ if(won||phase==='sent')return
+ if(embedded&&id<2){
+  phase='focusing'
+  // Reserve the final space before measuring but don't claim success early.
+  $('guide').classList.add('pending');$('dock').classList.add('pending')
+  hint('Type a reply. Alt + Enter sends it here only.')
+  dock('Alt + Enter')
+  $('draft').readOnly=true
+  $('draft').onclick=focusChat
+  if(id===0)stage.querySelector('[data-act=mic]').innerHTML=icon('send')
+  const attempt=focusSerial=seq+1
+  traceLesson('editor')
+  // Only recover an unanswered request. Successful focus never waits for this.
+  later(()=>{if(phase==='focusing'&&focusSerial===attempt)nativeFocus(id,attempt,false)},1200)
+  return
+ }
+ phase='type';$('draft').focus();hint('Type anything. Alt + Enter sends it to this pretend chat.');dock('Alt + Enter')}
+function send(value){if(embedded&&id<2&&typeof value!=='string'){traceLesson('submit');return}let v=(typeof value==='string'?value:$('draft').value).trim();if(!v)return toast('A little text would help, Shakespeare.');if(id===1){
+ phase='sent'
+ const person='Ishika'
+ const reply=pick(['Screenshotting this for the group chat.','Fine. I’ll order two.','Cool. You’re paying.'])
+ stage.innerHTML='<div class="wall"><div class="note"><b>Replied to '+person+' ✓</b><div id="replytext"></div></div><div class="note">'+person+' · '+reply+'</div></div>'
+ $('replytext').textContent=v;finish('Reply sent locally. With one Reply button, skip the letter.');return
+}
+bubble(v,true);$('draft').value='';$('draft').blur();$('draft').disabled=true;$('status').textContent='typing…';phase='sent';dock();later(()=>{$('status').textContent='last seen just now';bubble(pick(['Brilliant. I’ll tell her ChatGPT was busy and I had to ask you.','I paid for a QWERTY and got a reply from a calculator.','Deleting this chat. The police will never believe we’re both employed.','Okay, Shakespeare. Leave some rizz for us.','I’ll frame this. Right next to my other bad decisions.']));finish('Focus, type, send. Your actual chats are safe.')},740)}
+function notices(){stage.innerHTML='<div class="wall notice"><div class="clock">02:07</div>'+['Lakshit|Send me your Netflix password.','Ishika|Momos? Asking for a friend. It’s me.'].map((a,i)=>'<div class="note"><div class="end"><b>'+a.split('|')[0]+'</b><small>Messages · now</small></div>'+a.split('|')[1]+'<br><button data-key="'+'AB'[i]+'">Reply'+tag('AB'[i])+'</button></div>').join('')+'</div>'}
+function intro(){phase='x';hint(id===2?'Press Alt + Fn. Try any badge, then keep Alt held and tap Fn again.':id===5?'Teach the paperclip a shortcut. Start with Alt + Fn.':'Map the mic by position. Start with Alt + Fn.');dock('Alt + Fn')}
+const map={clip:'F',camera:'C',mic:'M',phone:'P',more:'K',profile:'G',smile:'E'}
+function badges(){stage.querySelectorAll('[data-act]').forEach(b=>{b.querySelector('.tag')?.remove();let a=b.dataset.act;if(marks&&(ext||['clip','camera','mic','more'].includes(a)))b.insertAdjacentHTML('beforeend',tag(map[a]))})}
+function xray(){marks=true;badges();phase='mapped';if(id===2){hint('Try F for attachments, or keep Alt held and tap Fn again.');dock('Fn again','Space','F','C','M','K')}else{hint('Press Space to open X-Ray tools.');dock('Space')}}
+function extend(){ext=true;marks=true;phase='extended';badges();dock('F','C','M','K','P','G','E','Space');if(chosen)finish('Extended reveals the extras. Try another badge.');else hint('Three more controls. Pick any letter or tap its badge.')}
+function sheet(title,items){$('sheet')?.remove();let d=document.createElement('div');d.className='sheet';d.id='sheet';d.innerHTML='<div class="end"><b>'+title+'</b><button data-key="Back">Close</button></div>'+items.map(([k,t])=>'<button class="row" data-key="'+k+'">'+t+tag(k)+'</button>').join('');stage.append(d)}
+function tools(){phase='tools';sheet('X-Ray tools',[['T','Teach a control'],['P','Map a point'],['E','Extended labels'],['V','Preview a shortcut']]);hint(assigned?'Choose V to preview your shortcut.':id===6?'Choose P for point mapping.':id===5?'Choose T to teach a control.':'Choose E to see more buttons.');dock('T','P','E','V')}
+function action(a){
+if(id===0){if(a==='mic'&&phase==='type')send();else toast('Mridul is still waiting for your reply.');return}
+if(phase==='target'){
+if(a!==(id===5?'clip':'mic'))return toast(id===5?'Aim for the paperclip.':'Tap the mic at the bottom right.')
+chosen=a;stage.querySelector('[data-act='+a+']').classList.add('outline')
+if(id===5){phase='scope';hint('Where should the shortcut work? Pick A for this screen.');dock('A','G')}else bind();return}
+if(id!==2||!marks||$('sheet'))return toast('Follow the peach prompt above.')
+chosen=a;credit()
+if(a==='clip'){hint('Choose an attachment. Even the last brain cell fits.');sheet('Attach something',[['Q','A screenshot of this chat'],['W','A totally normal PDF'],['E','My last brain cell']]);phase='attach';dock('Q','W','E','Back');return}
+if(a==='camera')bubble('📷 Photo of my good side. Still loading.',true)
+if(a==='mic')bubble('▶  ━━━●━━━━  0:03  ·  dramatic silence',true)
+if(a==='smile')bubble(pick(['🫠','👀','🤡']),true)
+if(a==='profile')bubble('Lakshit · About me: Unbeaten in FIFA since I unplugged the router.')
+if(a==='phone')toast(pick(['I’m not paid enough to call him at 2 AM.','You want a call? In this economy?']))
+if(a==='more')toast(pick(['I’m not paid enough to do that.','More? Bro, I’m an intern.']))
+if(ext&&!won)finish('You found the extra controls. Try the rest.')
+}
+function bind(){phase='bind';hint('Choose a practice letter. It only lives in this lesson.');dock('J','M','I','L')}
+function rows(){let names=[['Office','Mum','Flatmates','Alex','Landlord','Dad'],['Lakshit','Himanshu','Ishika','Mridul','Midnight snacks','The cousins'],['Unknown','Prince of Jaipur','A recruiter','Spam','Spam again','Nice try']][tab];stage.innerHTML='<div class="tabs">'+['Primary','General','Requests'].map((t,i)=>'<button data-key="'+'ABC'[i]+'" class="'+(i===tab?'active':'')+'">'+t+' '+(memory?'':tag('ABC'[i]))+'</button>').join('')+'</div>'+names.map((n,i)=>'<button class="item" data-key="'+keys[i]+'"><span class="avatar">'+n[0]+'</span>'+n+(memory?'':tag(keys[i]))+'</button>').join('');$('foot').textContent='ABC across · QWERTY down · Try it in other apps.';dock(...(phase==='tabs'?['A','B','C']:keys.split('')))}
+function tracks(){stage.innerHTML='<div class="top">♫　<b>Late night queue</b></div>'+['Do Not Disturb','Sunday Drive','Left on Read','Almost Famous'].map((t,i)=>'<button class="item" data-key="'+(i===1?'Hold Fn + W':keys[i])+'"><span class="avatar">♫</span>'+t+(memory?'':tag(keys[i]))+'</button>').join('');dock('Hold Fn + W')}
+function paper(){stage.innerHTML='<article id="paper"><b>THE TINY PRESS　·　SUNDAY</b><h2>Man buys phone with keyboard. Stops replying.</h2>'+['Jaipur — A local man has spent three weeks perfecting a shortcut to save two seconds.','“It’s a productivity thing,” he explained, while configuring his seventh shortcut for a button already under his thumb.','Sources confirm his breakfast has gone cold. His coffee, however, was cold to begin with.','His friends last saw him testing whether a long press could be a little longer.','Update: he has discovered the clipboard. There goes the weekend.'].map(t=>'<p>'+t+'</p>').join('')+'</article>'}
+function reel(){stage.innerHTML=(phase==='ready'?'':'<div class="strip">● Ready to Scroll</div>')+'<div id="video" class="reel" style="'+(idx===1?'background:#87506b':idx===2?'background:#1b776c':'')+'">'+(idx===1?'<div class="disc"></div>':'<div class="sun"></div><div class="hill"></div><div class="hill near"></div>')+'<div class="caption"><b>@two.thumbs　·　'+(idx+1)+' / 3</b><p>'+['POV: you went outside to test screen brightness.','My neighbours love this song. They have no choice.','You said “one more Reel” three Reels ago.'][idx]+'</p></div><button aria-label="Play or pause" data-key="Space"></button></div>'}
+function ready(){phase='scroll';hint(id===7?'Hold S to scroll down the article.':'Press S for the next Reel. One press, one Reel.');dock('W','S',...(id===8?['Space']:[]),'Back');stage.insertAdjacentHTML('afterbegin','<div class="strip">● Ready to Scroll</div>')}
+// Log only recognised commands in a lesson, never a draft or arbitrary typing.
+function practicePress(code){
+ const before=phase
+ const prompted=[...document.querySelectorAll('[data-key]')].some(el=>el.dataset.key===code||el.dataset.key==='Hold '+code||el.dataset.key.startsWith(code+' · '))
+ const chord=['Alt + Space','Alt + Enter','Alt + Fn'].includes(code)
+ physical(code,true)
+ if(before==='type'&&!chord)return null
+ if(!prompted&&!chord&&before===phase)return null
+ return 'lesson='+(id+1)+' key='+(prompted||chord?code:'cue')+' '+before+'>'+phase
+}
+function physical(code,down){
+ if(id<0)return
+ if(code==='Fn + N'){if(down)$('next').onclick();return}
+ let k=code
+ if(k==='Alt + Fn' && phase==='ready')k='Fn'
+ if(k==='Alt + Space'&&['mapped','extended'].includes(phase))k='Space'
+ if(k==='Fn' && phase!=='ready')return
+ if(k.startsWith('Fn + ')&&['reply','mapped','extended','attach','tools','scope','bind','behaviour','preview','tabs'].includes(phase))k=k.slice(5)
+ if(k==='Alt')k='Hold Alt'
+ if(k==='Hold Alt' && phase!=='ready')return
+ if(k.startsWith('Fn + ') && ['record','track'].includes(phase))k='Hold '+k
+ if(!down){if(held && (held===k||held.endsWith(' '+k)))release();return}
+ if(phase==='type'&&!['Alt + Enter','Alt + Space'].includes(k))return
+ if(holdKey(k)){
+   if(Array.from(document.querySelectorAll('[data-key]')).some(el=>el.dataset.key===k))begin(k)
+   else toast('Try the highlighted practice key.')
+ }else key(k)
+}
+function key(k){
+if(id<0)return
+if(k==='Replay')return start(id)
+if(won&&k==='Back'&&!$('sheet'))return home()
+if(won&&id!==2&&k!=='Back')return
+if(k==='Back'){
+ if(won&&id!==2)return home()
+ if($('sheet')){$('sheet').remove();if(id===4)return start(id);return ext?extend():xray()}
+ if(phase==='previewed'){stage.querySelector('.outline')?.classList.remove('outline');phase='try';hint('Press Fn + '+assigned+' to open Attach directly.');dock('Fn + '+assigned);return}
+ if(phase==='exit'){stage.querySelector('.strip')?.remove();return finish(id===7?'You scrolled the news. The news survived.':'You escaped the algorithm. For now.')}
+ return home()
+}
+if(['focus','focusing','type'].includes(phase)&&k==='Alt + Space')return focusChat()
+if(phase==='type'&&k==='Alt + Enter')return send()
+if(phase==='shade'&&k==='Alt + Space'){
+ phase='reply'
+ stage.querySelector('.notice').classList.add('showKeys')
+ hint('Reply to Ishika. Pick her letter.')
+ return dock('A','B')
+}
+if(phase==='reply'&&k==='A')return toast('That’s Lakshit. Never give him your password.')
+if(phase==='reply'&&k==='B'){
+ chosen=k
+ const sender='Ishika'
+ const message='Momos? Asking for a friend. It’s me.'
+ stage.innerHTML='<div class="wall"><div class="note reply"><b>'+sender+'</b><br>'+message+'<input style="background:#fff;color:#211a15" id="draft" placeholder="Reply here…" autocomplete="off" maxlength="160"></div></div>'
+ return focusChat()
+}
+if(phase==='x'&&k==='Alt + Fn')return xray()
+if(['mapped','extended'].includes(phase)){
+ if(k==='Space')return tools()
+ if(id===2&&['Fn again','Alt + Fn','Fn'].includes(k)){credit();return extend()}
+ const a=Object.keys(map).find(a=>map[a]===k)
+ if(a&&stage.querySelector('[data-act='+a+'] .tag'))return action(a)
+}
+if(phase==='attach'&&['Q','W','E'].includes(k)){bubble(['📎 screenshot.png','📎 totally_normal.pdf','📎 last_brain_cell.zip']['QWE'.indexOf(k)],true);$('sheet').remove();return ext?extend():xray()}
+if(phase==='tools'){
+ let target=assigned?'V':id===5?'T':id===6?'P':'E'
+ if(k!==target)return toast('For this mission, try '+target+'.')
+ $('sheet').remove()
+ if(k==='E'){if(id===2)credit();return extend()}
+ marks=false;badges()
+ if(k==='V'){phase='preview';hint('Preview your key. The control should light up without opening.');return dock(assigned)}
+ phase='target';hint(id===5?'Tap the paperclip in the chat.':'Tap the mic at the bottom right to record its position.');return dock()
+}
+if(phase==='scope'&&k==='A')return bind()
+if(phase==='bind'&&k==='N')return toast('Fn + N is Next in Playground. Try J here.')
+if(phase==='bind'&&/^[BDEFGHIJKLMOPQRSTUWY]$/.test(k)){assigned=k;phase='behaviour';hint(id===5?'Choose F for a quick tap.':'Choose H to follow the key. O is a fixed long press.');return dock('F · Tap','O · Long','H · Hold')}
+if(phase==='behaviour'&&k[0]===(id===5?'F':'H')){
+ stage.querySelector('.outline')?.classList.remove('outline')
+ if(id===5){credit();phase='x';hint('✓ Saved! Try Fn + '+assigned+' or preview with Alt + Fn → Space → V.');return dock('Fn + '+assigned,'Alt + Fn')}
+ credit();phase='record';hint('Hold Fn + '+assigned+' for a second. Release the letter to lift.');return dock('Hold Fn + '+assigned)
+}
+if(phase==='preview'&&k===assigned){phase='previewed';stage.querySelector('[data-act=clip]').classList.add('outline');hint('That’s the paperclip. Press Back to leave Preview.');return dock('Back')}
+if((phase==='try'||id===5&&phase==='x'&&assigned)&&k==='Fn + '+assigned){sheet('Attachments',[['Q','Gallery'],['W','Camera'],['E','Documents']]);$('sheet').querySelectorAll('button').forEach(b=>b.onclick=()=>{$('sheet')?.remove()});return finish('Your key opened Attach. The practice binding stays here.')}
+if(id===3){
+ const slot=keys.indexOf(k.replace('Fn + ',''))
+ if(slot>=0&&k.replace('Fn + ','').length===1&&!(tab===1&&slot===3)){
+ const row=stage.querySelectorAll('.item')[slot]
+ if(row){credit();hint('✓ Row '+(slot+1)+' selected. Try another row or General → R.');stage.querySelectorAll('.item').forEach(it=>it.classList.remove('outline'));row.classList.add('outline');return}
+ }
+ if(['A','B','C'].includes(k)){tab='ABC'.indexOf(k);phase=tab===1?'pick':'tabs';hint(tab===1?'Open Mridul, fourth down. Press R here, or Fn + R directly.':'General is the second tab. Try B.');return rows()}
+ if(tab===1&&['R','Fn + R'].includes(k)){chat();return finish('B across, R down. Same pattern in other recognised lists.')}
+ return toast('Count from the top of the active list.')
+}
+if(phase==='queue'&&['W','Fn + W'].includes(k)){if(held)return; $('sheet').remove();stage.insertAdjacentHTML('beforeend','<div class="strip">✓ Sunday Drive added to queue</div>');return finish('W picked the second track, then the second menu item.')}
+if(phase==='ready'&&(k==='Double Alt + Fn'||k==='Fn'&&Date.now()<readyAt)){release();return ready()}
+if(id===8&&phase!=='ready'&&k==='Space'){
+ let pause=$('video').classList.toggle('paused')
+ if(pause)$('video').insertAdjacentHTML('beforeend','<span class="pause">Ⅱ</span>');else stage.querySelector('.pause')?.remove()
+ if(phase==='pause'&&pause){phase='resume';hint('Paused. Space again to keep watching.')}
+ else if(phase==='resume'&&!pause){phase='exit';hint('Back ends practice. In apps repeat the start gesture to switch off.')}
+ return
+}
+if(id===8&&phase!=='ready'&&['W','S'].includes(k)){idx=(idx+(k==='W'?2:1))%3;credit();phase='pause';reel();return hint('Press Space to pause. Watch the movement stop.')}
+toast('Nearly. Follow the prompt at the top.')
+}
+function holdKey(k){return k.startsWith('Hold ')||id===7&&['scroll','exit'].includes(phase)&&['W','S'].includes(k)}
+function begin(k){
+ if(held||won)return
+ held=k;holdStart=Date.now()
+ if(k==='Hold Alt'){let fast=last>0&&holdStart-last<410;last=holdStart;readyAt=fast?Date.now()+4000:0;hint(fast?'Ready. Press Fn.':'Hold for the pulse…')}
+ if(phase==='record')stage.querySelector('.mic').classList.add('recording')
+ function tick(){
+ const ms=Date.now()-holdStart
+ if(k==='Hold Alt'&&ms>=2500&&!readyAt){readyAt=Date.now()+5000;hint('●  ●  ●    Ready! Tap Fn now.');for(let i=0;i<3;i++)later(()=>{$('guide')?.animate([{transform:'scale(.97)'},{transform:'scale(1)'}],150)},i*205)}
+ if(phase==='track'&&ms>=550){credit();phase='queue';sheet('Sunday Drive',[['Q','Play next'],['W','Add to queue'],['E','Save to playlist']]);hint('Release, then pick Add to queue. The menu starts at Q again.');dock('Q','W','E','Fn + W');clearInterval(pulse)}
+ if(phase==='record'){$('status').textContent='Silent mic · '+(ms/1000).toFixed(1)+' s';if(ms>=1000)hint('Release whenever you’re done.')}
+ if(id===7&&['S','W'].includes(k)){$('paper').scrollTop+=(k==='S'?1:-1)*(ms<950?7:13);if(ms>380&&$('paper').scrollTop>50){if(phase!=='exit')credit();phase='exit';hint('Release to stop. Back ends practice. In apps repeat the start gesture to exit.')}}
+ }
+ pulse=setInterval(tick,32);tick()
+}
+function release(){
+ if(!held)return
+ let ms=Date.now()-holdStart,k=held;held='';clearInterval(pulse)
+ if(k==='Hold Alt'&&!readyAt)hint('Hold Alt for 2.5 seconds, or tap and hold it again, then Fn.')
+ if(phase==='track')toast('Sunday Drive started playing. Hold for options.')
+ if(phase==='record'){stage.querySelector('.mic').classList.remove('recording');if(ms<1000)return toast('Give it a full second.');bubble('▶  ━━━●━━━━  '+(ms/1000).toFixed(1)+' s · silent demo',true);finish('Released. No audio recorded. A real chat may send on release.')}
+}
+document.addEventListener('click',e=>{let b=e.target.closest('[data-key],[data-act]');if(!b||b.dataset.ignore)return;if(b.dataset.act)return action(b.dataset.act);let k=b.dataset.key;if(!holdKey(k)&&!k.startsWith('Hold '))key(k)})
+document.addEventListener('pointerdown',e=>{let b=e.target.closest('[data-key]');if(b&&holdKey(b.dataset.key)){e.preventDefault();b.setPointerCapture(e.pointerId);begin(b.dataset.key)}})
+document.addEventListener('pointerup',release);document.addEventListener('pointercancel',release);window.onblur=release
+document.addEventListener('contextmenu',e=>{if(held)e.preventDefault()})
+document.addEventListener('keydown',e=>{
+ if(id<0)return
+ let k=e.key===' '?'Space':e.key==='Escape'?'Back':e.key.length===1?e.key.toUpperCase():e.key
+ if(e.ctrlKey&&k==='N'){e.preventDefault();if(!e.repeat)$('next').onclick();return}
+ if(e.altKey&&['Space','Enter'].includes(k))k='Alt + '+k
+ else if(phase==='type'&&k!=='Back')return
+ else if(k==='Alt'&&phase==='ready')k='Hold Alt'
+ else if(k==='Control')k=phase==='ready'?'Fn':e.altKey?'Alt + Fn':'Fn'
+ else if(e.ctrlKey&&k.length===1&&['track','try','record','pick','queue'].includes(phase))k=(['track','record'].includes(phase)?'Hold ':'')+'Fn + '+k
+ if(k==='Tab'||k==='Shift'||k==='Alt'||k==='Enter'||e.metaKey)return;if(k==='Fn'&&phase!=='ready')return
+ e.preventDefault();if(e.repeat)return
+ if(holdKey(k)){if([...document.querySelectorAll('[data-key]')].some(b=>b.dataset.key===k))begin(k);return}
+ key(k)
+})
+document.addEventListener('keyup',e=>{if(held&&(e.key==='Alt'&&held==='Hold Alt'||held.endsWith(e.key.toUpperCase())))release()})
+home()</script></html>

@@ -6,6 +6,20 @@ All times use India Standard Time (UTC+05:30). **APK mtime** is the original sig
 
 | Version | Code | Time in IST | Evidence | Changes |
 | --- | ---: | --- | --- | --- |
+| [0.9.9.9](builds/apk/TypeFocus-0.9.9.9.apk) | 36 | 2026-12-23 03:57 | release guide (minute) | Improved universal X-Ray grouping and stability, scrolling recovery, screenshot imports and Recall layout. [Details](docs/0.9.9.9.md) |
+| [0.9.9.8](builds/apk/TypeFocus-0.9.9.8.apk) | 35 | 2026-12-23 00:21 | release guide (minute) | Moved Recall into the current app as a floating popup and made taught bindings visible in X-Ray. [Details](docs/0.9.9.8.md) |
+| [0.9.9.7](builds/apk/TypeFocus-0.9.9.7.apk) | 34 | 2026-12-22 22:48 | release guide (minute) | Introduced Recall text/image history, screenshot import, modal-aware X-Ray and modifier conflict handling. [Details](docs/0.9.9.7.md) |
+| [0.9.9.6](builds/apk/TypeFocus-0.9.9.6.apk) | 33 | 2026-12-20 22:12:22 | APK mtime | Refined video detection, search activation, accessibility scan recovery and bulk Inspector exports. [Details](docs/0.9.9.6.md) |
+| [0.9.9.5](builds/apk/TypeFocus-0.9.9.5.apk) | 32 | 2026-12-20 18:59:24 | APK mtime | Added persistent cross-app scrolling, story/video control, customizable indicators and manual Inspector scans. [Details](docs/0.9.9.5.md) |
+| [0.9.9.4](builds/apk/TypeFocus-0.9.9.4.apk) | 31 | 2026-12-20 12:17:08 | APK mtime | Restored Double Trouble and mirrored Next with Fn+N throughout Playground. [Details](docs/0.9.9.4.md) |
+| [0.9.9.3](builds/apk/TypeFocus-0.9.9.3.apk) | 30 | 2026-12-20 12:03:43 | APK mtime | Improved practice message field, keyboard routing and X-Ray lesson feedback. [Details](docs/0.9.9.3.md) |
+| [0.9.9.2](builds/apk/TypeFocus-0.9.9.2.apk) | 29 | 2026-12-20 11:37:38 | APK mtime | Improved new-install defaults, Playground Focus/Send and positional binding resolution. [Details](docs/0.9.9.2.md) |
+| [0.9.9.1](builds/apk/TypeFocus-0.9.9.1.apk) | 28 | 2026-12-20 07:14:02 | APK mtime | Improved Playground navigation, picker precedence and stale-row protection. [Details](docs/0.9.9.1.md) |
+| [0.9.9](builds/apk/TypeFocus-0.9.9.apk) | 27 | 2026-12-20 06:51:34 | APK mtime | Expanded Playground, improved row overlap handling, editor focus and shortcut consistency. [Details](docs/0.9.9.md) |
+| [0.9.8](builds/apk/TypeFocus-0.9.8.apk) | 26 | 2026-12-20 05:02:22 | APK mtime | Added Playground exercises, row holds, fresh contextual key ordering, two-stage X-Ray and microphone teaching. [Details](docs/0.9.8.md) |
+| [0.9.7](builds/apk/TypeFocus-0.9.7.apk) | 25 | 2026-12-19 16:41:17 | APK mtime | Expanded contextual menus and the Teach workflow with additional keyboard and position controls. [Details](docs/0.9.7.md) |
+| [0.9.6](builds/apk/TypeFocus-0.9.6.apk) | 24 | 2026-12-19 10:34:43 | APK mtime | Added Universal Fn, screen/app teaching, point and physical-hold bindings, macro editor and verification preview. [Details](docs/0.9.6.md) |
+| [0.9.5](builds/apk/TypeFocus-0.9.5.apk) | 23 | 2026-12-19 00:19:38 | APK mtime | Refined the navigation, settings, teaching, shortcuts, overlay and backup experience. [Details](docs/0.9.5.md) |
 | [0.9.0](builds/apk/TypeFocus-0.9.0.apk) | 22 | 2026-12-16 07:40:10 | APK mtime | Added Ready to Scroll, configurable keys, touch teaching, spatial layouts, local overlay statistics and settings backup. Retired the built-in WhatsApp Fn+O action. |
 | [0.8.1](builds/apk/TypeFocus-0.8.1.apk) | 21 | 2026-12-16 01:31:02 | APK mtime | Added Back navigation, retained settings scroll positions, improved row placement and retried Story discovery. |
 | [0.8.0](builds/apk/TypeFocus-0.8.0.apk) | 20 | 2026-12-15 07:33:33 | APK mtime | Introduced app dictionaries, taught shortcuts, direct-key dots, optional Story taps and editor modifier cleanup. |
@@ -47,8 +61,22 @@ These are source milestones. Times are commit dates. A link to a commit does not
 
 These are the original source bundles. Older ones include setup scripts and fixtures. The earliest stages progressed from keyboard focus (0.1) to broader field discovery (0.2), semantic ranking (0.3) and the settings interface (0.4). See the linked commits above for the intervening development branches.
 
-| Bundle | Saved in IST |
+| Bundle | Archived or saved in IST |
 | --- | --- |
+| [TypeFocus-0.9.9.9-source.zip](builds/source/TypeFocus-0.9.9.9-source.zip) | 2026-12-23 03:57:32 (bundle member) |
+| [TypeFocus-0.9.9.8-source.zip](builds/source/TypeFocus-0.9.9.8-source.zip) | 2026-12-23 00:22:34 (bundle member) |
+| [TypeFocus-0.9.9.7-source.zip](builds/source/TypeFocus-0.9.9.7-source.zip) | 2026-12-22 22:50:20 (bundle member) |
+| [TypeFocus-0.9.9.6-source.zip](builds/source/TypeFocus-0.9.9.6-source.zip) | 2026-12-20 22:14:32 (bundle member) |
+| [TypeFocus-0.9.9.5-source.zip](builds/source/TypeFocus-0.9.9.5-source.zip) | 2026-12-20 19:01:14 (bundle member) |
+| [TypeFocus-0.9.9.4-source.zip](builds/source/TypeFocus-0.9.9.4-source.zip) | 2026-12-20 12:17:44 (bundle member) |
+| [TypeFocus-0.9.9.3-source.zip](builds/source/TypeFocus-0.9.9.3-source.zip) | 2026-12-20 12:04:16 (bundle member) |
+| [TypeFocus-0.9.9.2-source.zip](builds/source/TypeFocus-0.9.9.2-source.zip) | 2026-12-20 11:38:00 (bundle member) |
+| [TypeFocus-0.9.9.1-source.zip](builds/source/TypeFocus-0.9.9.1-source.zip) | 2026-12-20 07:14:26 (bundle member) |
+| [TypeFocus-0.9.9-source.zip](builds/source/TypeFocus-0.9.9-source.zip) | 2026-12-20 06:52:16 (bundle member) |
+| [TypeFocus-0.9.8-source.zip](builds/source/TypeFocus-0.9.8-source.zip) | 2026-12-20 05:03:02 (bundle member) |
+| [TypeFocus-0.9.7-source.zip](builds/source/TypeFocus-0.9.7-source.zip) | 2026-12-19 16:41:36 (bundle member) |
+| [TypeFocus-0.9.6-source.zip](builds/source/TypeFocus-0.9.6-source.zip) | 2026-12-19 10:35:06 (bundle member) |
+| [TypeFocus-0.9.5-source.zip](builds/source/TypeFocus-0.9.5-source.zip) | 2026-12-19 00:20:54 (bundle member) |
 | [TypeFocus-0.9.0-source.zip](builds/source/TypeFocus-0.9.0-source.zip) | 2026-12-16 07:41:01 |
 | [TypeFocus-0.8.1-source.zip](builds/source/TypeFocus-0.8.1-source.zip) | 2026-12-16 01:31:11 |
 | [TypeFocus-0.8.0-source.zip](builds/source/TypeFocus-0.8.0-source.zip) | 2026-12-15 07:34:11 |

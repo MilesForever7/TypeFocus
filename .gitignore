@@ -40,3 +40,9 @@ local.properties
 keystore.properties
 .env
 .env.*
+
+# Signed distribution artifacts (other APK outputs remain ignored)
+!builds/apk/*.apk
+!assets/TypeFocus-*.apk
+*.p12
+*.idsig

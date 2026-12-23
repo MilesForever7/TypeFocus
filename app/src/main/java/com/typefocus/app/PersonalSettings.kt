@@ -5,7 +5,7 @@ import android.view.KeyEvent
 internal object PersonalSettings {
     const val ENABLED="personal_enabled_v070"
     const val PREFIX="personal_v070_"
-    private fun path(p:PersonalCatalog.Profile,a:PersonalCatalog.Action,kind:String)=PREFIX+p.id+"_"+a.id+"_"+kind
+    fun path(p:PersonalCatalog.Profile,a:PersonalCatalog.Action,kind:String)=PREFIX+p.id+"_"+a.id+"_"+kind
     private fun pkgKey(p:PersonalCatalog.Profile)=PREFIX+p.id+"_package"
     fun packageFor(prefs:SharedPreferences,p:PersonalCatalog.Profile)=prefs.getString(pkgKey(p),p.pkg)
     fun bind(prefs:SharedPreferences,p:PersonalCatalog.Profile,pkg:String):Boolean {
@@ -16,6 +16,9 @@ internal object PersonalSettings {
     fun profile(prefs:SharedPreferences,pkg:String?)=if(pkg==null)null else PersonalCatalog.profiles.singleOrNull { packageFor(prefs,it)==pkg }
     fun enabled(prefs:SharedPreferences,p:PersonalCatalog.Profile,a:PersonalCatalog.Action)=prefs.getBoolean(path(p,a,"on"),a.recommended)
     fun key(prefs:SharedPreferences,p:PersonalCatalog.Profile,a:PersonalCatalog.Action)=prefs.getString(path(p,a,"key"),a.key.toString())?.singleOrNull()?.takeIf { it in 'A'..'Z' } ?: a.key
+    fun manual(pinned:Boolean,moved:String?,current:Char)=pinned && moved!=current.toString()
+    fun manual(prefs:SharedPreferences,p:PersonalCatalog.Profile,a:PersonalCatalog.Action)=
+        manual(prefs.getBoolean(path(p,a,"pinned"),false),prefs.getString(path(p,a,"moved"),null),key(prefs,p,a))
     fun reserved(prefs:SharedPreferences):Set<Char> = listOf(ShortcutConfig.get(prefs),ShortcutConfig.getSend(prefs))
         .filter { it.mods==KeyEvent.META_CTRL_ON && it.key in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z }
         .map { ('A'.code+it.key-KeyEvent.KEYCODE_A).toChar() }.toSet()+setOf('A','C','X','Z','V')
@@ -28,7 +31,7 @@ internal object PersonalSettings {
     }
     fun reset(prefs:SharedPreferences,p:PersonalCatalog.Profile) {
         val edit=prefs.edit()
-        p.actions.forEach { edit.remove(path(p,it,"on")).remove(path(p,it,"key")) }
+        p.actions.forEach { edit.remove(path(p,it,"on")).remove(path(p,it,"key")).remove(path(p,it,"pinned")).remove(path(p,it,"moved")) }
         edit.apply()
     }
     fun migrate(prefs:SharedPreferences) {

@@ -35,7 +35,7 @@ internal object PersonalFlowPolicy {
         "help" to setOf("help"),
         "new tab" to setOf("new tab"),
         "linked devices" to setOf("linked devices"))
-    fun supports(action:String)=action=="choices" || action=="attach" || action=="menu" || action=="inbox" || action=="stories"
+    fun supports(action:String)=action=="precision" || action=="choices" || action=="attach" || action=="menu" || action=="inbox" || action=="stories"
     fun remappable(action:String?)=action!=null && supports(action)
     fun attachmentTile(id:String):Boolean {
         val leaf=id.substringAfterLast('/')

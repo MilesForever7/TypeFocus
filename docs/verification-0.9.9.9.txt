@@ -1,0 +1,16 @@
+package: name='com.typefocus.app.blackbox' versionCode='36' versionName='0.9.9.9' platformBuildVersionName='17' platformBuildVersionCode='37' compileSdkVersion='37' compileSdkVersionCodename='17'
+Signer #1 certificate SHA-256 digest: a2ec0b79329c56c20ca77f5a0438cf47b3f58c5579a4ad2cfcc32ddb20efcf88
+Signature matches 0.9.9.8; permission declarations identical; zipalign and ZIP integrity passed; source patch round-trip identical. Source contract: no Activity launch in RecallBridge; service-owned accessibility overlay; only explicit Share starts chooser.
+Permissions:
+package: com.typefocus.app.blackbox
+uses-permission: name='android.permission.READ_EXTERNAL_STORAGE' maxSdkVersion='32'
+uses-permission: name='android.permission.READ_MEDIA_IMAGES'
+uses-permission: name='android.permission.READ_MEDIA_VISUAL_USER_SELECTED'
+uses-permission: name='android.permission.VIBRATE'
+
+JUnit version 4.13.2
+......................................................................................................................................................................................
+Time: 1.446
+
+OK (182 tests)
+

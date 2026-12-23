@@ -1,0 +1,1 @@
+Run bash setup.sh to install SDK/compiler dependencies if needed. Export APK_SIGN_KEY and APK_SIGN_PASS for your own signing key, then run bash build0999.sh && bash test0999.sh. No project signing key in this archive. Use the supplied signed APK for an in-place upgrade.
