@@ -36,7 +36,7 @@ internal object Resolution {
     fun sensitive(hint:String,id:String)=sensitiveTerms.containsMatchIn(PersonalCatalog.norm(hint+" "+id.substringAfterLast('/')))
     fun normalExit(reason:String)=reason in setOf("editor selected","interrupted","typing resumed","native editing shortcut",
         "flow selection","attachment selected","dismissed","direct selection","cancel teach","context back","new shortcut",
-        "taught","reference dismissed","app changed","engine changed","scroll mode","preference changed","flow manual interaction")
+        "taught","row armed","mic hold","reference dismissed","app changed","engine changed","scroll mode","preference changed","flow manual interaction")
     fun gridKeys(tops:List<Int>,tolerance:Int):List<Char>{
         val counts=mutableListOf<Int>()
         var start=0

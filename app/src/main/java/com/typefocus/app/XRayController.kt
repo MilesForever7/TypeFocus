@@ -455,7 +455,7 @@ internal class XRayController(
                     val inView=n.isVisibleToUser && !raw.isEmpty && !clip.isEmpty && visible.intersect(clip)
                     val click=action(n,Node.ACTION_CLICK)
                     if(inView && n.isClickable && !n.isEnabled) disabled++
-                    val holdOnly=inView && !click && (n.isLongClickable || action(n,Node.ACTION_LONG_CLICK))
+                    val holdOnly=inView && !click && (n.isClickable || n.isLongClickable || action(n,Node.ACTION_LONG_CLICK))
                     if(holdOnly){
                         longOnly++
                         if(teaching==1 && longOnly<=8)BlackBox.add("teach long-only "+SmartSendObserver.safeId(n).substringAfterLast('/').take(42)+" "+visible.toShortString()+" enabled="+n.isEnabled)
@@ -649,6 +649,13 @@ internal class XRayController(
             !Regex("\\b(send|submit|confirm|order|checkout|post now|publish|payment|approve|uninstall)\\b")
                 .containsMatchIn(PersonalCatalog.norm(c.stamp.id.substringAfterLast('/')+" "+label))
     }
+    private fun safeRow(c:Candidate):Boolean {
+        if(safe(c))return true
+        // Gmail exposes the entire subject/snippet as the row description, not as a command.
+        return origin=="com.google.android.gm" && c.stamp.id.isBlank() && c.stamp.clazz.endsWith("FrameLayout") &&
+            c.context.path.dropLast(1).any { it.collection } && !c.stamp.editable && !c.node.isPassword &&
+            c.node.isEnabled && c.node.isVisibleToUser && !c.node.isCheckable && !c.hasSwitch
+    }
     private fun voice(n:Node)=n.packageName?.toString()=="com.whatsapp" &&
         n.viewIdResourceName.orEmpty()=="com.whatsapp:id/voice_note_btn" && n.isVisibleToUser && !editable(n) && n.isEnabled && !n.isPassword &&
         (n.isLongClickable || action(n,Node.ACTION_LONG_CLICK))
@@ -673,7 +680,7 @@ internal class XRayController(
             .map { PersonalSettings.key(prefs,p,it) }.toSet()
     }
     private fun pickerEnabled()=prefs.getBoolean(Unbound.AUTO,true) && (automatic() || origin=="com.android.settings")
-    private fun listRows(nodes:List<Candidate>,clip:Rect):List<Candidate> {
+    private fun listRows(nodes:List<Candidate>,clip:Rect,includeEdges:Boolean=false):List<Candidate> {
         if(origin=="com.phonepe.app")return emptyList()
         val dm=origin=="com.instagram.android" && (inboxTabs(nodes).isNotEmpty() || nodes.any { it.stamp.id.endsWith("/direct_tab") && it.node.isSelected })
         val groups=nodes.filter { c ->
@@ -709,7 +716,17 @@ internal class XRayController(
         val bySize=groups.sortedByDescending { it.size }
         val rows=bySize.firstOrNull()?.takeIf { MenuShape.dominant(it.size,bySize.getOrNull(1)?.size ?:0) }
             ?.sortedBy { it.visible.top }.orEmpty()
-        return if(rows.zipWithNext().all { (a,b)->a.visible.bottom<=b.visible.top })rows else emptyList()
+        if(!rows.zipWithNext().all { (a,b)->a.visible.bottom<=b.visible.top })return emptyList()
+        if(includeEdges)return rows
+        // A separate playback bar can cover rows which the provider still calls visible.
+        val bar=nodes.singleOrNull { bar->
+            bar !in rows && bar.visible.width()>=clip.width()*.65f && bar.visible.height() in dp(32f).toInt()..dp(104f).toInt() &&
+            bar.visible.top>clip.centerY() && rows.none { it.index in bar.ancestors } &&
+            nodes.any { child->bar.index in child.ancestors && PersonalCatalog.norm(child.node.contentDescription?.toString().orEmpty()) in setOf("play","pause","play music","pause music") } &&
+            nodes.any { child->bar.index in child.ancestors && PersonalCatalog.norm(child.node.contentDescription?.toString().orEmpty()) in setOf("next","next track","next song","skip next") }
+        }
+        val heights=rows.map { row->if(bar!=null && Rect.intersects(row.visible,bar.visible))maxOf(0,bar.visible.top-row.visible.top) else row.visible.height() }
+        return RowVisibility.slots(heights).map { rows[it] }.filter { row->bar==null || !Rect.intersects(row.visible,bar.visible) || row.visible.bottom<=bar.visible.top }
     }
     private fun inboxTabs(nodes:List<Candidate>):List<Candidate> {
         if(origin!="com.instagram.android")return emptyList()
@@ -824,8 +841,10 @@ internal class XRayController(
         if(Unbound.lockedApp(origin))return null
         val pos=Spot.read(value.substringBefore(':'))?.position(root.width(),root.height()) ?:return null
         val x=root.left+pos.first;val y=root.top+pos.second
+        val mic=scan.nodes.singleOrNull { voice(it.node) && it.visible.contains(x,y) }
         if(!clip.contains(x,y) || scan.panel?.let { x<it.left || x>=it.right || y<it.top || y>=it.bottom }==true ||
-            scan.nodes.any { it.visible.contains(x,y) && !usable(it) })return null
+            scan.nodes.any { it.visible.contains(x,y) && !usable(it) &&
+                !(mic!=null && value.endsWith(":hold") && it.index in mic.ancestors && !it.node.isPassword && !it.stamp.editable) })return null
         if(scan.nodes.any { voice(it.node) && it.visible.contains(x,y) } && !value.endsWith(":hold"))return null
         if(origin=="com.whatsapp" && value.endsWith(":hold") && scan.nodes.none { voice(it.node) && it.visible.contains(x,y) } &&
             (x>root.left+root.width()*.82f && y>root.top+root.height()*.8f ||
@@ -844,7 +863,16 @@ internal class XRayController(
                 XRayContext.countOnly(text,desc) || c.childCountLabel && !c.childCommand,c.named,
                 c.node.isCheckable,profile,XRayContext.statistic(text,desc))
         }
-        return XRayContext.hidden(nodes.map { it.context },density)+XRayContext.secondary(actions,density)
+        val hidden=(XRayContext.hidden(nodes.map { it.context },density)+XRayContext.secondary(actions,density)).toMutableMap()
+        val viewport=nodes.firstOrNull()?.context?.path?.firstOrNull()?.box
+        if(viewport!=null){
+            val clip=Rect(viewport.left.toInt(),viewport.top.toInt(),viewport.right.toInt(),viewport.bottom.toInt())
+            val full=listRows(nodes,clip,true)
+            val kept=listRows(nodes,clip).map { it.index }.toSet()
+            val dropped=full.filter { it.index !in kept }.map { it.index }.toSet()
+            nodes.filter { it.index in dropped || it.ancestors.any { a->a in dropped } }.forEach { hidden[it.index]="clipped list row" }
+        }
+        return hidden
     }
     private fun dictionary(nodes:List<Candidate>,clip:Rect,omit:Set<Int>?=null):Map<Char,Candidate> {
         val taught=KeyDictionary.enabled(prefs,origin)
@@ -854,6 +882,9 @@ internal class XRayController(
         val used=KeyDictionary.blocked(prefs,origin)+Unbound.macros(prefs,origin).keys+shared
         val saved=if(taught)savedHere(nodes) else emptyMap()
         val result=taughtBindings(nodes,saved).toMutableMap()
+        if(automatic() && 'M' !in used && 'M' !in saved){
+            nodes.singleOrNull { voice(it.node) && it.visible==it.bounds }?.let { if(it !in result.values)result['M']=it }
+        }
         val tiles=nodes.filter { origin=="com.whatsapp" && PersonalFlowPolicy.attachmentTile(it.stamp.id) }
         val grid=mediaGrid(nodes,clip)
         if(grid.isNotEmpty() || tiles.isNotEmpty()){
@@ -861,7 +892,7 @@ internal class XRayController(
                 grid.isNotEmpty() && grid.all { it.stamp.id.endsWith("/media_item_view") } &&
                 nodes.none { it.stamp.editable && it.node.isFocused }){
                 grid.zip(Resolution.gridKeys(grid.map { it.bounds.top },dp(6f).toInt())).forEach { (item,k)->
-                        if(k !in used && k !in saved && item !in result.values && safe(item))result[k]=item
+                        if(k !in PersonalSettings.reserved(prefs) && k !in shared && k !in Unbound.macros(prefs,origin) && k !in saved && k.toString()!=prefs.getString(BlackBox.MARK,"K") && item !in result.values && safe(item))result[k]=item
                     }
             }
             return result
@@ -874,7 +905,7 @@ internal class XRayController(
         val unavailable=used+saved.keys+if(picker)Spatial.picker.toSet() else emptySet()
         if(picker)rows.take(6).forEachIndexed { i,c->
             val k=Spatial.picker[i]
-            if(k !in protected && safe(c) && c !in result.values &&
+            if(k !in protected && safeRow(c) && c !in result.values &&
                 (origin!="com.android.settings" || nodes.none { it.node.isCheckable && c.visible.contains(it.visible) }))result[k]=c
         }
         if(origin=="com.android.settings")return result
@@ -1134,7 +1165,7 @@ internal class XRayController(
                     val row=picks.getOrNull(slot)
                     val why=when {
                         row==null->"outside visible list"
-                        !safe(row)->"protected row"
+                        !safeRow(row)->"protected row"
                         row.hasSwitch->"toggle"
                         else->"reserved or remapped"
                     }
@@ -1163,13 +1194,13 @@ internal class XRayController(
                 val current=root() ?: return miss(Miss.CHANGED)
                 try {
                     val n=c.node
-                    if(!sameWindow(n,current) || !n.refresh() || !clickable(n) && !editableSafe(c) && !(voice(n) && saved?.endsWith(":hold")==true) || !usable(c) ||
+                    if(!sameWindow(n,current) || !n.refresh() || !clickable(n) && !editableSafe(c) && !voice(n) || !usable(c) ||
                         bounds(n)!=c.bounds || fingerprint(n)!=c.stamp ||
                         saved!=null && !matchesSaved(c,saved)) {
                         BlackBox.flag("target changed");return miss(Miss.CHANGED)
                     }
                     if(press?.expired()==true)return miss(Miss.INCOMPLETE)
-                    val kind=saved?.substringAfter(':')
+                    val kind=saved?.substringAfter(':') ?: if(voice(n))"hold" else null
                     if(voice(n) && kind!="hold"){BlackBox.flag("mic requires Hold");return miss(Miss.UNAVAILABLE,"Hold the microphone shortcut")}
                     if(kind in setOf("long","hold","double")) {
                         (service as? FocusService)?.studio?.touch(pkg,r.windowId,event,c.visible.centerX(),c.visible.centerY(),kind!!,bounds(r))
@@ -1655,7 +1686,7 @@ internal class XRayController(
                         !same && c.stamp!=old.stamp -> "identity"
                         !same && c.witness!=old.witness -> "row contents"
                         !same -> "movement"
-                        !clickable(n) || !safe(c) -> "protected"
+                        !clickable(n) || !safeRow(c) -> "protected"
                         n.isSelected!=old.node.isSelected -> "selection"
                         else -> null
                     }
@@ -2537,6 +2568,19 @@ internal class XRayController(
         if(targets.none { it.key==key } && pointBadges.none { it.key==key })return false
         if(continuation!=null && !inMenu && attaching() && !unified)return false
         if(selectLearned(key,event))return true
+        val mic=targets.singleOrNull { it.key==key && voice(it.candidate.node) }
+        if(mic!=null && continuation==null){
+            if(drawn!=generation || structuralDirty)return miss(Miss.CHANGED)
+            val c=mic.candidate;val r=root() ?:return miss(Miss.CHANGED)
+            try{
+                if(!sameWindow(c.node,r) || !c.node.refresh() || !voice(c.node) || bounds(c.node)!=c.bounds ||
+                    fingerprint(c.node)!=c.stamp || geometry(r)!=geometry)return miss(Miss.CHANGED)
+                val pkg=origin;val id=r.windowId;val b=bounds(r);val x=c.visible.centerX();val y=c.visible.centerY()
+                stop("mic hold")
+                (service as? FocusService)?.studio?.touch(pkg,id,event,x,y,"hold",b)
+                return true
+            }finally{r.recycle()}
+        }
         val press=run
         if(continuation==null && press!=null && (key in rowKeys || unified && key in directKeys)){
             if(drawn!=generation || structuralDirty)return miss(Miss.CHANGED)
@@ -2729,8 +2773,30 @@ internal class XRayController(
             val r=root() ?: run { stop("window unavailable"); return true }
             try {
                 val c=hit.candidate; val n=c.node
+                if(letter in rowKeys){
+                    val g=geometry(r);val clip=Rect(g.root)
+                    if(!clip.intersect(g.display) || !clip.intersect(g.viewport))return miss(Miss.CHANGED)
+                    val old=Node.obtain(n)
+                    try {
+                        val fresh=scan(r,clip)
+                        try{
+                            if(!fresh.complete || fresh.protected)return miss(if(fresh.protected)Miss.PROTECTED else Miss.INCOMPLETE)
+                            val rows=pickerRows(fresh.nodes,clip)
+                            val slot=rows.indexOfFirst { it.node==old && it.stamp==c.stamp && it.witness==c.witness && it.bounds==c.bounds }
+                            if(slot<0 || !safeRow(rows[slot]))return miss(Miss.CHANGED)
+                            val before=fresh.nodes.map { controlKey(it) }.toSet()
+                            val pkg=origin;val blocked=excluded.toSet();val style=theme
+                            stop("row armed");origin=pkg
+                            armRow(e,rows[slot],before,blocked,style,slot);return true
+                        }finally{fresh.nodes.forEach { it.node.recycle() }}
+                    }finally{old.recycle()}
+                }
                 if(voice(n)){
-                    feedback(if(letter in directKeys)"Close X-Ray and hold Fn + "+letter else "Space then T to teach this mic")
+                    if(e.device==null || drawn!=generation || geometry(r)!=geometry || !n.refresh() ||
+                        !sameWindow(n,r) || !voice(n) || bounds(n)!=c.bounds || fingerprint(n)!=c.stamp)return miss(Miss.CHANGED)
+                    val pkg=origin;val id=r.windowId;val b=bounds(r);val x=c.visible.centerX();val y=c.visible.centerY()
+                    stop("mic hold")
+                    (service as? FocusService)?.studio?.touch(pkg,id,e,x,y,"hold",b)
                     return true
                 }
                 if(geometry(r)!=geometry) { invalidate(100L); return miss(Miss.CHANGED) }

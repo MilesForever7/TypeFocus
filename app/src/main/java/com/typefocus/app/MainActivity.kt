@@ -318,7 +318,7 @@ class MainActivity : Activity() {
     private fun home() {
         header("TypeFocus",true)
         val hero=card(content,p.accent,15,9)
-        add(hero,text("TYPEFOCUS   /   1.0.0",12f,true,p.ink))
+        add(hero,text("TYPEFOCUS   /   1.0.1",12f,true,p.ink))
         status=text("Ready to type.",25f,true,p.ink); add(hero,status!!,9)
         statusDetail=text("",14f,false,hex("#514236")); add(hero,statusDetail!!,6)
         statusAction=button(hero,"Enable accessibility",true,12) {
@@ -865,8 +865,8 @@ class MainActivity : Activity() {
         navigation(content,"Accessibility settings"){openAccessibility()}
         navigation(content,"Backup & restore"){show("backup")}
         navigation(content,"Labs","Experiments, activity and diagnostics"){show("labs")}
-        navigation(content,"About TypeFocus","1.0.0 · Private"){
-            AlertDialog.Builder(this).setTitle("TypeFocus 1.0.0").setMessage("Universal X-Ray  ·  Private build 37\n\nMade for physical keyboards. Accessibility lets TypeFocus read visible controls and perform the actions you choose. Settings and diagnostics stay on the device until you export them.").setPositiveButton("Done",null).show()
+        navigation(content,"About TypeFocus","1.0.1 · Private"){
+            AlertDialog.Builder(this).setTitle("TypeFocus 1.0.1").setMessage("Universal X-Ray  ·  Private build 38\n\nMade for physical keyboards. Accessibility lets TypeFocus read visible controls and perform the actions you choose. Settings and diagnostics stay on the device until you export them.").setPositiveButton("Done",null).show()
         }
     }
     private fun preferences() {

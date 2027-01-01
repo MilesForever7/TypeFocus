@@ -221,6 +221,29 @@ internal class InputFocusEngine(
         }
         // Never move away from a password input or a genuinely focused editor.
         val f=focused(root)
+        if(a.waiting && a.lastMethod=="media caption"){
+            val confirmed=f!=null && f.isFocused && WhatsAppMedia.caption(f) && key(f)==k
+            f?.recycle();root.recycle()
+            if(confirmed)return finish(a,"FOCUSED (media caption) | "+k.pkg)
+            if(a.polls++<2){later(a,90){scan(a)};return}
+            return finish(a,"CAPTION UNVERIFIED | "+k.pkg)
+        }
+        if(k.pkg=="com.whatsapp" && f?.isPassword!=true && !a.waiting){
+            val caption=WhatsAppMedia.captionInPicker(root)
+            if(caption!=null){
+                try {
+                    if(caption.isFocused){f?.recycle();root.recycle();return finish(a,"ALREADY FOCUSED | media caption")}
+                    val accepted=current(k) && caption.refresh() && WhatsAppMedia.caption(caption) && caption.performAction(Node.ACTION_FOCUS)
+                    if(accepted){
+                        f?.recycle();root.recycle();a.waiting=true;a.lastIntent=SC.Intent.COMPOSER;a.lastMethod="media caption"
+                        later(a,65){scan(a)};return
+                    }
+                }finally{caption.recycle()}
+            }
+            if(WhatsAppMedia.selectedGallery(root)){
+                f?.recycle();root.recycle();return finish(a,"CAPTION UNVERIFIED | "+k.pkg)
+            }
+        }
         if(f!=null) {
             val password=f.isPassword
             val isReal=key(f)==k && visible(f) && real(f) && f.isFocused

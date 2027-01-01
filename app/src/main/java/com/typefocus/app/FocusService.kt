@@ -57,6 +57,7 @@ class FocusService : AccessibilityService() {
     }
     private val smart by lazy { SmartSendEngine(this) { result ->
         prefs.edit().putString(SEND_RESULT,result).apply()
+        BlackBox.add("Smart Send outcome="+result.substringBefore("|").take(120))
         if(result.startsWith("SEND REQUESTED"))scrolling.sent()
         Log.i(TAG,"Smart Send: $result")
     } }
@@ -72,6 +73,7 @@ class FocusService : AccessibilityService() {
     private val engine by lazy { InputFocusEngine(this,main) { result ->
         if(result.startsWith("FOCUSED") || result.startsWith("ALREADY FOCUSED"))vibrate()
         Log.i(TAG,"Focus: $result")
+        BlackBox.add("Focus outcome="+result.substringBefore("|").take(120))
         prefs.edit().putString(FOCUS_RESULT,result).apply()
         FocusActivityStore.record(prefs,origin,result,SystemClock.elapsedRealtime()-started)
     } }
@@ -265,6 +267,21 @@ class FocusService : AccessibilityService() {
             // Unavailable/protected app: preserve its native shortcut.
             return false
         }
+        val reportKey = when(prefs.getString(BlackBox.MARK,"K")) {
+            "K" -> KeyEvent.KEYCODE_K
+            "J" -> KeyEvent.KEYCODE_J
+            else -> KeyEvent.KEYCODE_UNKNOWN
+        }
+        // Report is a system-owned chord; never let a temporary badge steal it.
+        if(deliberate && reportKey!=KeyEvent.KEYCODE_UNKNOWN && event.keyCode==reportKey &&
+            event.hasModifiers(KeyEvent.META_CTRL_ON) &&
+            event.device?.let { !it.isExternal && it.name=="TitanKey" }==true &&
+            allowed(activePackage()) && !cachedChord.matches(event) &&
+            !(prefs.getBoolean(SMART_SEND,false) && ShortcutConfig.getSend(prefs).matches(event)) &&
+            (runCatching { inspector.begin(event) }.getOrDefault(false) || BlackBox.mark().also { if(it)vibrate() })) {
+            claimShortcut(event)
+            return true
+        }
         val wasScrolling=scrolling.active
         if(runCatching { scrolling.handle(event) }.getOrDefault(false)) {
             BlackBox.route("Scroll")
@@ -417,22 +434,7 @@ class FocusService : AccessibilityService() {
                     }
                 }
             }
-            val reportKey = when(prefs.getString(BlackBox.MARK,"K")) {
-                "K" -> KeyEvent.KEYCODE_K
-                "J" -> KeyEvent.KEYCODE_J
-                else -> KeyEvent.KEYCODE_UNKNOWN
-            }
             if(run.expected!=null){claimShortcut(event);xray.miss(Miss.CHANGED);return true}
-            // Run after configured Focus, Send and per-app actions get their chance.
-            if(reportKey!=KeyEvent.KEYCODE_UNKNOWN && event.keyCode==reportKey &&
-                event.hasModifiers(KeyEvent.META_CTRL_ON) &&
-                event.device?.let { !it.isExternal && it.name=="TitanKey" }==true &&
-                !xray.active && allowed(activePackage()) && !cachedChord.matches(event) &&
-                !(prefs.getBoolean(SMART_SEND,false) && ShortcutConfig.getSend(prefs).matches(event)) &&
-                (runCatching { inspector.begin(event) }.getOrDefault(false) || BlackBox.mark().also { if(it)vibrate() })) {
-                claimShortcut(event)
-                return true
-            }
             if(xray.active) {
                 val handled=xray.key(event)
                 if(handled) { consumed.consume(event); return true }
@@ -446,7 +448,7 @@ class FocusService : AccessibilityService() {
             if(!send && !enter) return false
             val excluded=prefs.getStringSet(ShortcutConfig.EXCLUDED,emptySet()).orEmpty()
             // Do not queue a destructive action for later. Resolve and act on this key-down only.
-            if(send) cancelActions()
+            if(send) {cancelActions();BlackBox.begin(activePackage().orEmpty(),"Smart Send")}
             val sendPackage=if(send) activePackage() else null
             if(prefs.getBoolean(Unbound.ONLY,false) && !allowed(activePackage()))return false
             val handled=smart.handle(send,if(prefs.getBoolean(Unbound.ONLY,false))setOf("com.android.systemui") else excluded)
@@ -477,7 +479,7 @@ class FocusService : AccessibilityService() {
                     pendingFocus=null
                     val current=activePackage()
                     if(prefs.getBoolean(CONSUME,false) && allowed(current) && (pkg==null || current==pkg) && !ShortcutRecorder.visible && ShortcutConfig.get(prefs)==chord) {
-                        started=pressedAt; origin=current.orEmpty()
+                        started=pressedAt; origin=current.orEmpty();BlackBox.begin(origin,"Focus")
                         engine.start(prefs.getBoolean(OPENERS,false))
                     } else prefs.edit().putString(FOCUS_RESULT,"Cancelled: shortcut or foreground changed").apply()
                 }

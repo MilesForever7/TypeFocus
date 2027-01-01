@@ -57,9 +57,9 @@ internal class ListJump(private val main:Handler,private val valid:(String,Int)-
             if(latest!=null && latest.refresh() && latest.isEnabled && latest.isVisibleToUser && latest.isClickable &&
                 offers(latest,Node.ACTION_CLICK) && valid(name,id) && latest.performAction(Node.ACTION_CLICK))return
         }
-        val n=candidate(nodes,view) ?:return
+        val n=candidate(nodes,view) ?:run { BlackBox.flag("jump: no unique list");return }
         bounds=box(n)
-        if(!live(n))return
+        if(!live(n)){BlackBox.flag("jump: target changed");return}
         val info=n.collectionInfo
         val reversed=nodes.filter { it.collectionItemInfo!=null && it.isVisibleToUser && bounds.contains(box(it)) }
             .map { box(it).top to it.collectionItemInfo.rowIndex }.sortedBy { it.first }
@@ -77,6 +77,7 @@ internal class ListJump(private val main:Handler,private val valid:(String,Int)-
                 putInt(Node.ACTION_ARGUMENT_ROW_INT,dest.first)
                 putInt(Node.ACTION_ARGUMENT_COLUMN_INT,dest.second)
             })
+            BlackBox.add("jump indexed accepted=$indexed")
             if(indexed){main.postDelayed(next,360);return}
         }
         advance()
@@ -89,15 +90,16 @@ internal class ListJump(private val main:Handler,private val valid:(String,Int)-
         try { if(from!=n)return }finally{from.recycle()}
         if(indexed && (row in e.fromIndex..e.toIndex || e.itemCount>0 && bottomReached(e))){cancel();return}
         val sample="${e.fromIndex}/${e.toIndex}/${e.scrollY}"
-        if(sample!=previous && (e.scrollY>=0 || e.fromIndex>=0 || e.scrollDeltaY!=0))moved=true
+        if(e.scrollDeltaY!=0 || sample!=previous && (e.scrollY>=0 || e.fromIndex>=0))moved=true
         previous=sample
     }
     private fun advance(){
         val n=target ?:return
         if(indexed && moved || !live(n) || !offers(n,command) || steps>0 && !FlowRules.pageAgain(steps,moved,true))return cancel()
         indexed=false;moved=false
-        if(!n.performAction(command))return cancel()
+        if(!n.performAction(command)){BlackBox.add("jump action rejected step="+(steps+1));return cancel()}
         steps++
+        BlackBox.add("jump page step=$steps")
         main.postDelayed(next,if(steps<3)260L else 185L)
     }
 }

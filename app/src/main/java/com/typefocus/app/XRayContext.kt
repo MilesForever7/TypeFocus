@@ -140,7 +140,7 @@ internal object XRayContext {
                     v.countOnly && narrowRow && compactValue && icon.item.functional)
                     hidden[v.item.index]="secondary count"
                 if(anonymous && (!vertical || !compactValue || !icon.leaf.clazz.endsWith("ImageView")))continue
-                if(compactValue || metricId || v.statistic || v.countOnly && icon.leaf.clazz.endsWith("ImageView"))
+                if(compactValue || metricId || v.statistic || v.countOnly && (icon.leaf.clazz.endsWith("ImageView") || !vertical && icon.item.functional))
                     pairs.add(Pairing(v,icon,vertical))
             }
         }

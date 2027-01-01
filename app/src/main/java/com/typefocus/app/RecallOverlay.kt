@@ -35,6 +35,7 @@ internal class RecallOverlay(private val service:FocusService,private val closed
     private var items=emptyList<RecallItem>()
     private var filtered=emptyList<RecallItem>()
     private var selected=0
+    private var searching=false
     private var menu:RecallItem?=null
     private var confirming=false
     private lateinit var search:EditText
@@ -67,7 +68,7 @@ internal class RecallOverlay(private val service:FocusService,private val closed
                 if(e.action==KeyEvent.ACTION_DOWN && e.repeatCount==0 && key(e))return true
                 return super.dispatchKeyEvent(e)
             }
-        }.apply {setBackgroundColor(0x18000000);setOnClickListener{dismiss(false)}}
+        }.apply {isFocusableInTouchMode=true;setBackgroundColor(0x18000000);setOnClickListener{dismiss(false)}}
         val panel=LinearLayout(service).apply{
             orientation=LinearLayout.VERTICAL;background=round(peach,14);elevation=dp(8).toFloat()
             setPadding(dp(10),dp(8),dp(10),dp(8));isClickable=true
@@ -80,6 +81,7 @@ internal class RecallOverlay(private val service:FocusService,private val closed
             setSingleLine(true);hint="Search clipboard…";textSize=14f;setTextColor(ink);setHintTextColor(muted)
             setPadding(dp(9),0,dp(9),0);background=round(Color.rgb(246,232,219),7)
             showSoftInputOnFocus=false;contentDescription="Search Recall history"
+            isFocusable=false;setOnClickListener { enterSearch() }
         }
         panel.addView(search,LinearLayout.LayoutParams(-1,dp(34)))
         rows=LinearLayout(service).apply{orientation=LinearLayout.VERTICAL}
@@ -101,7 +103,7 @@ internal class RecallOverlay(private val service:FocusService,private val closed
             softInputMode=WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
         }
         return try{
-            wm.addView(frame,lp);attached=true;search.requestFocus()
+            wm.addView(frame,lp);attached=true;frame.requestFocus()
             frame.postDelayed({if(alive && !focused){BlackBox.add("Recall overlay focus unavailable");dismiss(false);toast("Recall could not gain focus")}},900)
             true
         }catch(_:RuntimeException){alive=false;false}
@@ -192,7 +194,14 @@ internal class RecallOverlay(private val service:FocusService,private val closed
             nav.addView(button("›","Next page"){selected=(offset+pageSize).coerceAtMost(filtered.lastIndex);render()})
             rows.addView(nav)
         }
-        status.text=if(notice.isNotBlank())notice else "Fn + letter · Enter paste · Back"
+        status.text=if(notice.isNotBlank())notice else if(searching)"Search · Back to navigation" else "I/K items · J/L pages · Alt+Space search"
+    }
+    private fun enterSearch(){
+        if(!alive)return
+        searching=true;search.isFocusableInTouchMode=true;search.requestFocus();render()
+    }
+    private fun leaveSearch(){
+        searching=false;search.clearFocus();search.isFocusable=false;frame.requestFocus();render()
     }
     fun key(e:KeyEvent):Boolean {
         if(!alive || e.action!=KeyEvent.ACTION_DOWN || e.repeatCount!=0)return false
@@ -200,11 +209,12 @@ internal class RecallOverlay(private val service:FocusService,private val closed
         val fn=e.device?.let{!it.isExternal && it.name=="TitanKey"}==true &&
             (e.hasModifiers(KeyEvent.META_CTRL_ON) || e.isFunctionPressed)
         if(e.keyCode in setOf(KeyEvent.KEYCODE_BACK,KeyEvent.KEYCODE_ESCAPE)){
-            if(menu!=null){menu=null;confirming=false;render()}else dismiss(false)
+            if(menu!=null){menu=null;confirming=false;render()}else if(searching)leaveSearch() else dismiss(false)
             return true
         }
         if(fn && e.keyCode==KeyEvent.KEYCODE_SPACE){dismiss(false);return true}
-        if(menu!=null)return false
+        if(menu!=null)return !KeyEvent.isModifierKey(e.keyCode)
+        if(e.keyCode==KeyEvent.KEYCODE_SPACE && e.hasModifiers(KeyEvent.META_ALT_ON)){enterSearch();return true}
         if(fn){
             val item=filtered.getOrNull(selected)
             if(e.keyCode==KeyEvent.KEYCODE_P){item?.let{RecallActivity.io.execute{RecallStore.pin(service,it.id);reload()}};return true}
@@ -215,6 +225,12 @@ internal class RecallOverlay(private val service:FocusService,private val closed
             }
         }
         if(e.hasNoModifiers()){
+            if(!searching && e.keyCode in setOf(KeyEvent.KEYCODE_I,KeyEvent.KEYCODE_K,KeyEvent.KEYCODE_J,KeyEvent.KEYCODE_L)){
+                selected=RecallPolicy.move(selected,when(e.keyCode){
+                    KeyEvent.KEYCODE_I->-1;KeyEvent.KEYCODE_K->1
+                    KeyEvent.KEYCODE_J->-pageSize;else->pageSize
+                },filtered.size);render();return true
+            }
             if(e.keyCode in setOf(KeyEvent.KEYCODE_ENTER,KeyEvent.KEYCODE_NUMPAD_ENTER)){filtered.getOrNull(selected)?.let{choose(it,true)};return true}
             if(e.keyCode in setOf(KeyEvent.KEYCODE_DPAD_UP,KeyEvent.KEYCODE_DPAD_DOWN)){
                 selected=RecallPolicy.move(selected,if(e.keyCode==KeyEvent.KEYCODE_DPAD_DOWN)1 else -1,filtered.size);render();return true

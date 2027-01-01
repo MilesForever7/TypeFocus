@@ -63,7 +63,7 @@ internal class PersonalActionResolver(private val service:AccessibilityService) 
         return edit(n) && n.isEnabled && !sensitive(n) &&
             n.actionList.any { it.id==Node.ACTION_FOCUS } &&
             (hint=="search" || hint.startsWith("search ") || hint in scopedSearch ||
-                resource.split(" ").contains("search"))
+                resource.split(" ").contains("search") || SearchEvidence.embedded(n))
     }
 
     private fun playerBar(targets:List<Target>, clip:Rect, playback:Set<Int>, skip:Set<Int>):Int? =
@@ -265,7 +265,7 @@ internal class PersonalActionResolver(private val service:AccessibilityService) 
                     targets.filter { it.parent==m.index }.none { child->PersonalCatalog.riskyControl(child.id,child.desc) }
                 closeToEditor && (native || m.index !in hasActionChild || evidencedSearchWrapper)
             }
-            val usable=if(action.id=="search")rawUsable.filter { match->
+            val usable=if(action.id in setOf("search","attach"))rawUsable.filter { match->
                 // If both the wrapper and nested native control advertise the same
                 // search action, prefer the inner control. Separate controls stay ambiguous.
                 rawUsable.none { child->child.index!=match.index && child.evidence==targets[child.index].node &&

@@ -21,7 +21,7 @@ internal class PersonalInputContinuation(private val service:AccessibilityServic
         val hint=PersonalCatalog.norm(n.hintText?.toString().orEmpty())
         return !n.isPassword && editable(n) && n.isEnabled && n.isVisibleToUser &&
             (id.split(' ').any { it in setOf("search","omnibox") } || id in setOf("url bar","address bar") ||
-                n.contentDescription?.toString()?.startsWith("Search",true)==true || hint=="search" || hint.startsWith("search ") || hint in setOf("search in library","search in downloads","search your library","filter songs","filter downloads","find contacts","find a contact","search contacts"))
+                n.contentDescription?.toString()?.startsWith("Search",true)==true || hint=="search" || hint.startsWith("search ") || hint in setOf("search in library","search in downloads","search your library","filter songs","filter downloads","find contacts","find a contact","search contacts") || SearchEvidence.embedded(n))
     }
     fun start(pkg:String,action:String) {
         cancel()

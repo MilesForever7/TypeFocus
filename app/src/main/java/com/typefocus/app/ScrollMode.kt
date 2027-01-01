@@ -504,8 +504,18 @@ internal class ScrollMode(val s:FocusService,val p:SharedPreferences,val main:Ha
                 return
             }
             if(a==7 || a==8) {
-                if(completeTree)jump.start(pkg,root.windowId,nodes,viewport,a==8)
+                if(completeTree)jump.start(pkg,root.windowId,nodes,viewport,a==8) else BlackBox.flag("jump withheld: incomplete tree")
                 return
+            }
+            if(a in 5..6 && !reels && completeTree && !covered && scene==FlowRules.Scene.PAGE && best!=null){
+                val direction=if(a==5)Node.AccessibilityAction.ACTION_PAGE_UP.id else Node.AccessibilityAction.ACTION_PAGE_DOWN.id
+                val old=Rect().also(best::getBoundsInScreen)
+                if(best.actionList.any { it.id==direction } && best.refresh() && best.isEnabled && best.isVisibleToUser &&
+                    old==Rect().also(best::getBoundsInScreen) && valid(pkg,root.windowId)){
+                    val accepted=best.performAction(direction)
+                    BlackBox.add("native page action=$a accepted=$accepted")
+                    if(accepted){last=now;return}
+                }
             }
             if(best==null && !reels){
                 BlackBox.add("no scroll region · "+viewer.signals)
@@ -529,7 +539,13 @@ internal class ScrollMode(val s:FocusService,val p:SharedPreferences,val main:Ha
             val fresh=s.rootInActiveWindow ?:return
             try { if(fresh.windowId!=root.windowId || fresh.packageName?.toString()!=pkg || locked)return } finally {fresh.recycle()}
             val request=GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path,0,if(reels)180L else 104L)).build()
-            val accepted=if(!reels)s.dispatchGesture(request,null,null) else dispatchVideo(request)
+            val log=BlackBox.session()
+            val movement=BlackBox.movement()
+            val cb=object:AccessibilityService.GestureResultCallback(){
+                override fun onCompleted(description:GestureDescription){if(BlackBox.session()==log)BlackBox.add("scroll #$movement action=$a completed")}
+                override fun onCancelled(description:GestureDescription){if(BlackBox.session()==log)BlackBox.add("scroll #$movement action=$a cancelled")}
+            }
+            val accepted=if(!reels)s.dispatchGesture(request,cb,main) else dispatchVideo(request)
             if(repeat==0)BlackBox.add("gesture requested="+accepted)
             if(!accepted)endRepeat() else last=now
             Insights.note("Scroll",pkg,window,"${viewer.scene} · swipe requested=$accepted · video=$reels · ${rect.toShortString()}")

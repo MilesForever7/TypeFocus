@@ -31,7 +31,7 @@ internal object SemanticClassifier {
     data class Result(val fields: List<Candidate>, val openers: List<Candidate>)
     private val deny = Regex("\\b(voice|camera|lens|image|microphone|send|submit|post|publish|delete|remove|clear|cancel|close|dismiss|share|forward|report|block|filter|sort|history|recent|result|results|suggestion|suggestions|settings button|advanced|call|attach|upload|download|payment|buy|purchase|checkout|password|pin|otp|verification)\\b")
     private val search = Regex("^search(?: (?:in|for|within) [a-z0-9 &]{1,32}| [a-z0-9 &]{1,32})?$")
-    private val compose = Regex("^(?:join the conversation|(?:add|write|type|enter|leave|start) (?:a |your )?(?:comment|reply|message|response|conversation|prompt)|(?:ask|message) (?:anything|chatgpt|a question)|what s on your mind)$")
+    private val compose = Regex("^(?:join the conversation|(?:add|write|type|enter|leave|start) (?:a |your )?(?:comment|reply|message|response|conversation|prompt|caption)|(?:ask|message) (?:anything|chatgpt|a question)|what s on your mind)$")
     private fun norm(s: String) = s.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9&]+"), " ").trim().replace(Regex(" +"), " ")
     private fun idWords(s: String) = norm(s.substringAfterLast('/').replace(Regex("([a-z0-9])([A-Z])"), "$1 $2"))
     private fun storyReply(n:Item):Boolean {
@@ -57,7 +57,7 @@ internal object SemanticClassifier {
     private fun metadataIntent(n: Item): Intent? {
         val id = idWords(n.id)
         if (deny.containsMatchIn(id)) return null
-        if (Regex("\\b(?:composer|compose|message input|comment input|chat input|prompt input|reply input|text message input|comment composer|message composer)\\b").containsMatchIn(id)) return Intent.COMPOSER
+        if (Regex("\\b(?:composer|compose|message input|comment input|chat input|prompt input|reply input|text message input|comment composer|message composer|caption input|media caption)\\b").containsMatchIn(id)) return Intent.COMPOSER
         if (Regex("\\b(?:search|omnibox|url bar|address bar)\\b").containsMatchIn(id)) return Intent.SEARCH
         return null
     }

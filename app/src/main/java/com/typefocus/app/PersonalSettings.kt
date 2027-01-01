@@ -21,7 +21,7 @@ internal object PersonalSettings {
         manual(prefs.getBoolean(path(p,a,"pinned"),false),prefs.getString(path(p,a,"moved"),null),key(prefs,p,a))
     fun reserved(prefs:SharedPreferences):Set<Char> = listOf(ShortcutConfig.get(prefs),ShortcutConfig.getSend(prefs))
         .filter { it.mods==KeyEvent.META_CTRL_ON && it.key in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z }
-        .map { ('A'.code+it.key-KeyEvent.KEYCODE_A).toChar() }.toSet()+setOf('A','C','X','Z','V')
+        .map { ('A'.code+it.key-KeyEvent.KEYCODE_A).toChar() }.toSet()+setOf('A','C','X','Z','V')+listOfNotNull(prefs.getString(BlackBox.MARK,"K")?.singleOrNull()?.takeIf { it in "KJ" })
     fun conflict(prefs:SharedPreferences,p:PersonalCatalog.Profile,a:PersonalCatalog.Action,k:Char)=PersonalCatalog.conflict(k,
         p.actions.filter { it.id!=a.id && enabled(prefs,p,it) }.map { key(prefs,p,it) },reserved(prefs))
     fun set(prefs:SharedPreferences,p:PersonalCatalog.Profile,a:PersonalCatalog.Action,on:Boolean,k:Char):Boolean {

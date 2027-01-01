@@ -385,8 +385,8 @@ internal class SmartSendEngine(private val service:AccessibilityService,private 
         if(!compact(b) || !screen.contains(b) || b.centerY()<screen.centerY())return false
         val id=n.viewIdResourceName.orEmpty().substringAfterLast('/')
         val l=PersonalCatalog.norm(label(n))
-        return RefinedPolicy.attachmentSend(l) || l in setOf("send","send message","send document","send documents") ||
-            l.isBlank() && id in setOf("send","send_button","send_media","media_send","send_media_button")
+        return (n.packageName?.toString()=="com.whatsapp" && id=="send_media_btn") || RefinedPolicy.attachmentSend(l) || l in setOf("send","send message","send document","send documents") ||
+            l.isBlank() && id in setOf("send","send_button","send_media","media_send","send_media_button","send_media_btn")
     }
     private fun watchMedia(button:Node,marker:Node,pkg:String){
         val session=BlackBox.session()
@@ -409,12 +409,54 @@ internal class SmartSendEngine(private val service:AccessibilityService,private 
         }
         handler.postDelayed({check(3)},160)
     }
+    /** Exact WhatsApp gallery controls from the Inspector/Black Box evidence.
+     * The accessibility provider may omit the caption editor, but the foreground
+     * gallery spinner, a visible media grid and the unique enabled send button
+     * together establish the intended surface. Never use a guessed coordinate. */
+    private fun gallerySend(r:Node):String? {
+        if(r.packageName?.toString()!="com.whatsapp" || Unbound.lockedApp("com.whatsapp"))return null
+        val deadline=SystemClock.uptimeMillis()+250
+        val spinners=r.findAccessibilityNodeInfosByViewId("com.whatsapp:id/gallery_spinner")
+        try {
+            val spinner=spinners.singleOrNull { it.isVisibleToUser && it.isEnabled && same(it,r) } ?:return null
+            val buttons=r.findAccessibilityNodeInfosByViewId("com.whatsapp:id/send_media_btn")
+            val tiles=r.findAccessibilityNodeInfosByViewId("com.whatsapp:id/media_item_view")
+            try {
+                val screen=bounds(r)
+                val button=buttons.singleOrNull { same(it,r) && sendButton(it,screen) }
+                    ?:return "SEND BLOCKED: no verified gallery send"
+                val rect=bounds(button);val header=bounds(spinner)
+                if(header.bottom>=rect.top || tiles.count { same(it,r) && it.isVisibleToUser &&
+                        bounds(it).let { b->b.top>=header.bottom && b.top<rect.top && Rect.intersects(screen,b) } }<2)
+                    return "SEND BLOCKED: gallery not confirmed"
+                val focus=r.findFocus(Node.FOCUS_INPUT)
+                try {
+                    if(focus!=null && (focus.isPassword || sensitive(focus.inputType) ||
+                        SmartSendPolicy.searchOrSensitive(focus.hintText?.toString().orEmpty(),focus.viewIdResourceName.orEmpty())))
+                        return "SEND BLOCKED: protected gallery field"
+                }finally{focus?.recycle()}
+                val fresh=root() ?:return "SEND BLOCKED: gallery changed"
+                try{
+                    if(!same(r,fresh) || windowSurface(fresh)!=SendSurface.APPLICATION ||
+                        !button.refresh() || !same(button,fresh) || bounds(button)!=rect || !sendButton(button,screen) ||
+                        !spinner.refresh() || !same(spinner,fresh) || !spinner.isVisibleToUser || bounds(spinner)!=header ||
+                        service.getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked!=false ||
+                        SystemClock.uptimeMillis()>deadline)return "SEND BLOCKED: gallery changed"
+                    if(!mediaReady(r))return "SEND BLOCKED: previous request pending"
+                    BlackBox.begin("com.whatsapp","media gallery")
+                    val accepted=button.performAction(Node.ACTION_CLICK)
+                    BlackBox.add("gallery send request accepted=$accepted")
+                    return if(accepted)"SEND REQUESTED: attachment" else "SEND BLOCKED: control rejected"
+                }finally{fresh.recycle()}
+            }finally{buttons.forEach { it.recycle() };tiles.forEach { it.recycle() }}
+        }finally{spinners.forEach { it.recycle() }}
+    }
     private fun previewSend(r:Node,pkg:String):String? {
         if(Unbound.lockedApp(pkg))return null
         val focus=r.findFocus(Node.FOCUS_INPUT)
-        try {
-            if(focus!=null && (focus.isPassword || sensitive(focus.inputType) ||
-                    editor(focus) && !caption(focus) && nonempty(focus)))return null
+        val backgroundDraft=try {
+            if(focus!=null && (focus.isPassword || sensitive(focus.inputType)))return null
+            focus!=null && editor(focus) && !caption(focus) && nonempty(focus)
         } finally {focus?.recycle()}
         val nodes=arrayListOf(Node.obtain(r))
         val screen=bounds(r)
@@ -440,10 +482,18 @@ internal class SmartSendEngine(private val service:AccessibilityService,private 
             }
             if(markers.isEmpty())return null
             val marker=markers.firstOrNull { caption(it) } ?: markers.first()
-            if(fields.size>1 || fields.any { !caption(it) && !RefinedPolicy.bubbleComposer(it.hintText?.toString().orEmpty(),it.viewIdResourceName.orEmpty()) })return null
+            val gallery=pkg=="com.whatsapp" && fields.count { caption(it) }==1 &&
+                hits.count { it.viewIdResourceName=="com.whatsapp:id/send_media_btn" }==1 &&
+                nodes.any { it.isVisibleToUser && it.viewIdResourceName.orEmpty().endsWith("/media_item_view") } &&
+                nodes.count { it.isVisibleToUser && it.viewIdResourceName=="com.whatsapp:id/gallery_spinner" }==1 &&
+                bounds(fields.single { caption(it) }).centerY()>screen.centerY() &&
+                kotlin.math.abs(bounds(fields.single { caption(it) }).centerY()-bounds(hits.single { it.viewIdResourceName=="com.whatsapp:id/send_media_btn" }).centerY()) <=
+                    maxOf(bounds(fields.single { caption(it) }).height(),bounds(hits.single { it.viewIdResourceName=="com.whatsapp:id/send_media_btn" }).height())
+            if(backgroundDraft && !gallery)return null
+            if(!gallery && (fields.size>1 || fields.any { !caption(it) && !RefinedPolicy.bubbleComposer(it.hintText?.toString().orEmpty(),it.viewIdResourceName.orEmpty()) }))return null
             BlackBox.begin(pkg,"media preview")
             BlackBox.add("markers="+markers.size+" send="+hits.size+" fields="+fields.size)
-            val button=hits.singleOrNull() ?:return "SEND BLOCKED: preview target unclear"
+            val button=(if(gallery)hits.singleOrNull { it.viewIdResourceName=="com.whatsapp:id/send_media_btn" } else hits.singleOrNull()) ?:return "SEND BLOCKED: preview target unclear"
             if(fields.isEmpty() && !RefinedPolicy.attachmentSend(label(button)) && !marker.viewIdResourceName.orEmpty().contains("preview"))return "SEND BLOCKED: preview unclear"
             val rect=bounds(button)
             val fresh=root() ?:return "SEND BLOCKED: preview disappeared"
@@ -483,7 +533,9 @@ internal class SmartSendEngine(private val service:AccessibilityService,private 
                 if(pkg.isBlank() || pkg in excluded) return trace.pass("excluded or unknown app")
                 if(send && !sharedSurface){
                     if(pkg==RefinedPolicy.OB)stagedSend(r)?.let { return finish(it) }
+                    if(pkg=="com.whatsapp")gallerySend(r)?.let { return finish(it) }
                     previewSend(r,pkg)?.let { return finish(it) }
+                    if(WhatsAppMedia.selectedGallery(r))return finish("SEND BLOCKED: gallery target unverified")
                 }
                 // A shared system UI may host another app's reply. Without notification
                 // access we cannot prove its originating package respects app exclusions.
