@@ -318,7 +318,7 @@ class MainActivity : Activity() {
     private fun home() {
         header("TypeFocus",true)
         val hero=card(content,p.accent,15,9)
-        add(hero,text("TYPEFOCUS   /   1.0.2",12f,true,p.ink))
+        add(hero,text("TYPEFOCUS   /   1.0.3",12f,true,p.ink))
         status=text("Ready to type.",25f,true,p.ink); add(hero,status!!,9)
         statusDetail=text("",14f,false,hex("#514236")); add(hero,statusDetail!!,6)
         statusAction=button(hero,"Enable accessibility",true,12) {
@@ -505,16 +505,8 @@ class MainActivity : Activity() {
     private fun labs() {
         header("Labs")
         val engine=card(content)
-        toggle(engine,"Unified Resolver","Use the same matching for X-Ray and Fn shortcuts. Turn off for Classic. Your saved keys stay the same.",prefs.getBoolean(Resolution.KEY,true)){
+        toggle(engine,"Unified Resolver","Pattern-first X-Ray. Dotted letters work with Fn; other badges are plain-letter choices. Turn off for Classic. Saved keys stay the same.",prefs.getBoolean(Resolution.KEY,true)){
             prefs.edit().putBoolean(Resolution.KEY,it).apply()
-        }
-        navigation(content,"Clustered X-Ray",when(prefs.getString(ClusterEngine.PREF,ClusterEngine.OFF)){
-            ClusterEngine.OBSERVE->"Observe · structural outlines only"
-            ClusterEngine.EXPERIMENTAL->"Experimental · Space then G for objects"
-            else->"Off · unchanged X-Ray"
-        }){
-            choice("Clustered X-Ray",arrayOf("Off — original X-Ray","Observe — outlines and diagnostics","Experimental — verified object actions"),
-                arrayOf(ClusterEngine.OFF,ClusterEngine.OBSERVE,ClusterEngine.EXPERIMENTAL),ClusterEngine.PREF,ClusterEngine.OFF){show("labs",true)}
         }
         navigation(content,"Shortcut Inspector","Recent decisions from BlackBox"){
             val recent=BlackBox.report().split("\n\n").drop(1).take(6).joinToString("\n\n"){ block->
@@ -873,8 +865,8 @@ class MainActivity : Activity() {
         navigation(content,"Accessibility settings"){openAccessibility()}
         navigation(content,"Backup & restore"){show("backup")}
         navigation(content,"Labs","Experiments, activity and diagnostics"){show("labs")}
-        navigation(content,"About TypeFocus","1.0.2 · Private"){
-            AlertDialog.Builder(this).setTitle("TypeFocus 1.0.2").setMessage("Universal X-Ray  ·  Private build 39\n\nMade for physical keyboards. Accessibility lets TypeFocus read visible controls and perform the actions you choose. Settings and diagnostics stay on the device until you export them.").setPositiveButton("Done",null).show()
+        navigation(content,"About TypeFocus","1.0.3 · Private"){
+            AlertDialog.Builder(this).setTitle("TypeFocus 1.0.3").setMessage("Pattern-first X-Ray  ·  Private build 40\n\nMade for physical keyboards. Accessibility lets TypeFocus read visible controls and perform the actions you choose. Settings and diagnostics stay on the device until you export them.").setPositiveButton("Done",null).show()
         }
     }
     private fun preferences() {

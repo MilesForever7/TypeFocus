@@ -70,7 +70,11 @@ internal class PersonalInputContinuation(private val service:AccessibilityServic
                     if(n.windowId!=r.windowId || n.packageName!=r.packageName || !n.isVisibleToUser)continue
                     if(n.isPassword)return "cancelled • protected field"
                     if(editable(n) && n.isFocused) {
-                        return if(isSearch(n)) "already focused" else "cancelled • other editor focused"
+                        val imeSearch=android.os.Build.VERSION.SDK_INT>=33 &&
+                            (service.inputMethod as? SmartInputMethod)?.currentInputEditorInfo?.let { info->
+                                info.packageName==pkg && (info.imeOptions and android.view.inputmethod.EditorInfo.IME_MASK_ACTION)==android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+                            }==true
+                        return if(isSearch(n) || imeSearch && !Resolution.sensitive(n.hintText?.toString().orEmpty(),n.viewIdResourceName.orEmpty())) "already focused" else "cancelled • other editor focused"
                     }
                     if(isSearch(n) && n.actionList.any { it.id==Node.ACTION_FOCUS })candidates.add(Node.obtain(n))
                     for(i in 0 until n.childCount) {

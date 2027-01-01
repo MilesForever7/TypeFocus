@@ -36,7 +36,7 @@ internal object Resolution {
     fun sensitive(hint:String,id:String)=sensitiveTerms.containsMatchIn(PersonalCatalog.norm(hint+" "+id.substringAfterLast('/')))
     fun normalExit(reason:String)=reason in setOf("editor selected","interrupted","typing resumed","native editing shortcut",
         "flow selection","attachment selected","dismissed","direct selection","cancel teach","context back","new shortcut",
-        "taught","row armed","mic hold","reference dismissed","app changed","engine changed","scroll mode","preference changed","flow manual interaction","cluster selection","cluster changed","cluster cancelled","existing shortcut")
+        "taught","existing shortcut","flow dismissed by key","row armed","mic hold","reference dismissed","app changed","engine changed","scroll mode","preference changed","flow manual interaction")
     fun gridKeys(tops:List<Int>,tolerance:Int):List<Char>{
         val counts=mutableListOf<Int>()
         var start=0
@@ -98,6 +98,17 @@ internal class ScreenSnapshot:AutoCloseable {
             val e=it.next()
             if(!inside.accept(e.index,e.parent)){e.node.recycle();it.remove()}
         }
+    }
+    // Restrict a same-window native attachment sheet to verified tile subtrees.
+    fun branches(roots:Set<Int>) {
+        val keep=roots.toMutableSet()
+        val it=entries.iterator()
+        while(it.hasNext()){
+            val e=it.next()
+            if(e.index in keep || e.parent in keep)keep.add(e.index)
+            else {e.node.recycle();it.remove()}
+        }
+        editor=entries.any { it.node.isEditable && it.node.isFocused }
     }
     override fun close(){entries.forEach { it.node.recycle() };entries.clear()}
 }

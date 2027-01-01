@@ -197,7 +197,7 @@ internal class InputFocusEngine(
         }
         val k=key(root)
         if(k.pkg.isBlank()) {root.recycle(); return finish(a,"NO PACKAGE")}
-        if(a.origin==null) { a.origin=k; a.current=k; searchActive=k.pkg==FlowRules.IG }
+        if(a.origin==null) { a.origin=k; a.current=k; searchActive=true }
         val old=a.current!!
         if(a.transitionTarget!=null && k!=a.transitionTarget) { root.recycle(); return finish(a,"CANCELLED: system search window changed") }
         if(k!=old) {
@@ -270,7 +270,10 @@ internal class InputFocusEngine(
                 a.largeRetry=true; Log.i(TAG,"Rescan: expanded budget | $detail"); later(a,30){scan(a)}; return
             }
             if(!t.limited && t.items.size<=12 && result.fields.isEmpty() && result.openers.isEmpty() && a.sparseRetries++<2) {
-                Log.i(TAG,"Rescan: sparse hierarchy | $detail"); later(a,120){scan(a)}; return
+                Log.i(TAG,"Rescan: sparse hierarchy | $detail")
+                BlackBox.add("focus sparse tree retry="+a.sparseRetries+" nodes="+t.items.size)
+                if(android.os.Build.VERSION.SDK_INT>=33)service.clearCache()
+                later(a,120){scan(a)}; return
             }
             // Some embedded trees do not implement findFocus correctly; check the actual tree too.
             val already=result.fields.firstOrNull { it.native && t.items[it.index].focused }
@@ -318,7 +321,17 @@ internal class InputFocusEngine(
         val e=t.entries[c.index]; val sig=signature(e.item)
         if(!a.focusTried.add("${t.key}|$sig")) return finish(a,"FOCUS NOT VERIFIED | $detail")
         if(!current(t.key) || !e.node.refresh() || key(e.node)!=t.key || !visible(e.node) || !real(e.node) ||
-            !SC.stableEditor(e.item,item(e.node,c.index,e.parent))) return finish(a,"TARGET CHANGED | $detail")
+            !SC.stableEditor(e.item,item(e.node,c.index,e.parent))) {
+            // No action has been requested. Reacquire the tree once rather than
+            // trying a stale native editor or clicking a different candidate.
+            if(current(t.key) && a.staleRetries++<1 && SystemClock.uptimeMillis()+100<a.deadline){
+                a.focusTried.remove("${t.key}|$sig")
+                BlackBox.add("focus fresh retry • native target changed")
+                if(android.os.Build.VERSION.SDK_INT>=33)service.clearCache()
+                later(a,60){scan(a)};return
+            }
+            return finish(a,"TARGET CHANGED | $detail")
+        }
         if(SystemClock.uptimeMillis()>=a.deadline) return finish(a,"TIMEOUT | $detail")
         release(); retained=Node.obtain(e.node)
         // An alternate is only used after a native focus failure and with semantic activation enabled.
@@ -340,7 +353,11 @@ internal class InputFocusEngine(
             val f=focused(r)
             try {
                 if(f!=null && f.isPassword) return finish(a,"SKIPPED: password field focused")
-                if(f!=null && visible(f) && real(f) && f.isFocused && f!=n) return finish(a,"ANOTHER FIELD FOCUSED | $detail")
+                if(f!=null && visible(f) && real(f) && f.isFocused && f!=n) {
+                    BlackBox.add("focus redirected expected="+a.lastIntent+" observed="+SC.intent(item(f,0,-1))+
+                        " sameId="+(f.viewIdResourceName==n.viewIdResourceName))
+                    return finish(a,"ANOTHER FIELD FOCUSED | $detail")
+                }
                 (f!=null && f==n && visible(f) && real(f) && f.isFocused) ||
                     (n.refresh() && visible(n) && real(n) && n.isFocused)
             } finally {f?.recycle()}
@@ -407,7 +424,10 @@ internal class InputFocusEngine(
             return finish(a,"REPEATED TARGET BLOCKED | $detail")
         a.used.add(k to now)
         if(!current(k)) return finish(a,"WINDOW CHANGED | $detail")
-        if(!n.performAction(Node.ACTION_CLICK)) return finish(a,"CLICK REJECTED | $detail")
+        if(!n.performAction(Node.ACTION_CLICK)) {
+            BlackBox.add("focus native click rejected intent="+a.lastIntent+" method="+method)
+            return finish(a,"CLICK REJECTED | $detail")
+        }
         a.clicks++; a.waiting=true; a.lastMethod=method; a.polls=0; a.staleRetries=0; a.sparseRetries=0; a.largeRetry=false
         release(); later(a,160){scan(a)}
     }

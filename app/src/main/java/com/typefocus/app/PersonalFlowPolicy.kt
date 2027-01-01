@@ -15,10 +15,10 @@ internal object PersonalFlowPolicy {
     fun isNew(key:String,before:Set<String>)=key !in before
     fun isSearchAction(action:String)=action=="search" || action=="new"
     private val attachments=mapOf(
-        "document" to setOf("document","documents","file","files","attach document","document option","file option"),
-        "camera" to setOf("camera","photo","take photo","take a photo","camera option","camera tile","pick camera","attach camera","camera button","camera btn","attachment camera","camera layout"),
+        "document" to setOf("document","documents","file","files","attach document","document option","file option","browse files","choose files","choose file","upload file","upload files","pick file","pick files"),
+        "camera" to setOf("camera","photo","take photo","take a photo","camera option","camera tile","pick camera","attach camera","camera button","camera btn","attachment camera","camera layout","take picture","take a picture","open camera"),
         "video" to setOf("video","record video","take video","record a video","video option"),
-        "gallery" to setOf("gallery","photos","photo library","choose photo","choose photos","gallery option","attach gallery"),
+        "gallery" to setOf("gallery","photos","photo library","choose photo","choose photos","gallery option","attach gallery","choose from photos","photo gallery","camera roll","upload photo","upload photos","photos and videos","choose image","choose images"),
         "audio" to setOf("audio","audio file"),
         "location" to setOf("location"),
         "contact" to setOf("contact","contacts"),

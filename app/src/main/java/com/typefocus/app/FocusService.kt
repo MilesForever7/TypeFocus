@@ -55,7 +55,11 @@ class FocusService : AccessibilityService() {
             info.eventTypes=wanted;info.notificationTimeout=delay;serviceInfo=info
         }
     }
-    private val smart by lazy { SmartSendEngine(this) { result ->
+    private val smart by lazy { SmartSendEngine(this) { result,pkg,send ->
+        // Enter can be handled long after a previous shortcut. Give it its own
+        // redacted session, only when intercepted, never on native typing.
+        if(!send)BlackBox.begin(pkg,"Smart newline")
+        else if(pkg!="unknown")BlackBox.add("resolved package="+pkg)
         prefs.edit().putString(SEND_RESULT,result).apply()
         BlackBox.add("Smart Send outcome="+result.substringBefore("|").take(120))
         if(result.startsWith("SEND REQUESTED"))scrolling.sent()
@@ -78,7 +82,7 @@ class FocusService : AccessibilityService() {
         FocusActivityStore.record(prefs,origin,result,SystemClock.elapsedRealtime()-started)
     } }
     private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _,key ->
-        if(key==Resolution.KEY || key==ClusterEngine.PREF){xray.resetResolution();inputContinuation.cancel()}
+        if(key==Resolution.KEY){xray.resetResolution();inputContinuation.cancel()}
         if(key == ShortcutConfig.KEY || key == ShortcutConfig.MODS) cachedChord=ShortcutConfig.get(prefs)
         if(key==Unbound.ONLY || key==Unbound.IN || key == CONSUME || key == ShortcutConfig.EXCLUDED || key == ShortcutConfig.KEY || key == ShortcutConfig.MODS || key == SMART_SEND || key == ShortcutConfig.SEND_KEY || key == ShortcutConfig.SEND_MODS) onInterrupt()
         if(key=="shade_reply")replies.cancel()
@@ -448,8 +452,8 @@ class FocusService : AccessibilityService() {
             if(!send && !enter) return false
             val excluded=prefs.getStringSet(ShortcutConfig.EXCLUDED,emptySet()).orEmpty()
             // Do not queue a destructive action for later. Resolve and act on this key-down only.
+            if(send) {cancelActions();BlackBox.begin(activePackage().orEmpty(),"Smart Send")}
             val sendPackage=if(send) activePackage() else null
-            if(send) {cancelActions();BlackBox.begin(sendPackage ?: "unknown","Smart Send")}
             if(prefs.getBoolean(Unbound.ONLY,false) && !allowed(activePackage()))return false
             val handled=smart.handle(send,if(prefs.getBoolean(Unbound.ONLY,false))setOf("com.android.systemui") else excluded)
             if(handled) {

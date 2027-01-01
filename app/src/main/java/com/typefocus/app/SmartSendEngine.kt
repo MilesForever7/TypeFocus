@@ -13,7 +13,7 @@ import kotlin.math.max
 
 /** One synchronous key-down transaction. No gestures, synthetic Enter, or second send. */
 @Suppress("DEPRECATION")
-internal class SmartSendEngine(private val service:AccessibilityService,private val report:(String)->Unit) {
+internal class SmartSendEngine(private val service:AccessibilityService,private val report:(String,String,Boolean)->Unit) {
     private val observer=SmartSendObserver(service)
     private val density get()=service.resources.displayMetrics.density
     private fun action(n:Node,id:Int)=n.actionList.any { it.id==id }
@@ -519,7 +519,7 @@ internal class SmartSendEngine(private val service:AccessibilityService,private 
     }
     fun handle(send:Boolean,excluded:Set<String>):Boolean {
         val trace=observer.begin(send)
-        fun finish(result:String,consume:Boolean=true):Boolean { trace.outcome=result; trace.consumed=consume; report(result); return consume }
+        fun finish(result:String,consume:Boolean=true):Boolean { trace.outcome=result; trace.consumed=consume; report(result,trace.pkg,send); return consume }
         var protect=false
         try {
             val r=root() ?: return if(send) finish("SEND BLOCKED: no verified focused window") else trace.pass("no verified focused window")

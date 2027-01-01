@@ -58,13 +58,13 @@ internal object BlackBox {
         add("engine="+if(config?.getBoolean(Resolution.KEY,true)!=false)"Unified" else "Classic")
     }
     fun add(s:String) {
-        if(!enabled || lines.isEmpty())return
+        if(!enabled || lines.isEmpty() || start==0L)return
         lines=Resolution.trimLog(lines)
         lines+="\n+"+(SystemClock.uptimeMillis()-start)+"ms "+s
         if(!dirty) { dirty=true; main.postDelayed(save,450) }
     }
     fun flag(s:String) {
-        if(!enabled || lines.isEmpty())return
+        if(!enabled || lines.isEmpty() || start==0L)return
         val now=SystemClock.uptimeMillis()
         val issue=lines.substringBefore('\n').substringAfter(' ').substringAfter(' ').substringAfter(' ').substringAfter(' ')+" "+s
         if(issueSession!=id && issue==lastIssue && now-issueTime<30000L)add("repeated issue within 30s")
