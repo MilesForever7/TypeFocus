@@ -108,8 +108,10 @@ class MainActivity : Activity() {
         else finish()
     }
     private fun backPage()=when {
-        page=="scans"->"settings"
-        page.startsWith("profile:")->"profiles"
+        page in setOf("scans","blackbox","logs")->"diagnostics"
+        page=="diagnostics"->"settings"
+        page=="optimisations"->"advanced"
+        page.startsWith("profile:")->"optimisations"
         page=="shortcuts" || page=="profiles" || page=="xray"->"home"
         else->"home"
     }
@@ -282,6 +284,7 @@ class MainActivity : Activity() {
         when(target) {
             "playground"->practice(); "studio"->studioPage(); "settings"->settingsPage(); "labs"->labs(); "learn"->learn(); "keyboard"->keyboardPage()
             "scans"->scans(); "scroll"->scrollPage(); "backup"->backups()
+            "blackbox"->blackBoxPage(); "logs"->logsPage(); "optimisations"->{header("App optimisations");appsPage()}; "advanced"->advancedPage()
             "home"->home(); "recorder"->recorder(); "preferences"->preferences(); "excluded"->excluded(); "activity"->activityPage(); "diagnostics"->diagnostics(); "test"->testPage()
             "profiles"->profilesPage(); "shortcuts"->personalShortcuts(); "xray"->xrayPage()
             else->if(profile!=null) profilePage(profile) else home()
@@ -318,7 +321,7 @@ class MainActivity : Activity() {
     private fun home() {
         header("TypeFocus",true)
         val hero=card(content,p.accent,15,9)
-        add(hero,text("TYPEFOCUS   /   1.0.3",12f,true,p.ink))
+        add(hero,text("TYPEFOCUS   /   1.0.4",12f,true,p.ink))
         status=text("Ready to type.",25f,true,p.ink); add(hero,status!!,9)
         statusDetail=text("",14f,false,hex("#514236")); add(hero,statusDetail!!,6)
         statusAction=button(hero,"Enable accessibility",true,12) {
@@ -369,7 +372,7 @@ class MainActivity : Activity() {
         tip("1   /   2   /   3   /   4","Jump between Home, Shortcuts, Settings and Playground.")
         tip(ShortcutConfig.get(prefs).label,"Focus a text field. On an unlocked notification panel, pick a letter if several Reply buttons appear.")
         tip("Alt + Fn","Show X-Ray. Keep Alt down and press Fn again for Extended, or use Space then E. A dotted badge also works with Fn on that screen.")
-        tip("Fn + key","Set up a profile under Shortcuts → Apps. ABCDF across tabs, QWERTY down supported lists. Tap to open, hold for options. Personal remaps take priority.")
+        tip("Fn + key","Use universal actions and QWERTY down recognised lists. Tap to open, hold for options. Personal remaps take priority.")
         tip("Space, then T","Within X-Ray, teach by touch or press a badge. Use Space then P from X-Ray for a point and Space to hide the tip.")
         tip("Space, then P","Tap a point, choose a letter, then H for Hold. Release the letter to lift. O is a timed long press.")
         tip("Ready to Scroll","Hold Alt until the pulse or tap Alt and hold it again, then press Fn. Repeat to switch off. Writing quietly pauses scrolling.")
@@ -392,23 +395,55 @@ class MainActivity : Activity() {
         }
     }
     private fun startTrial() {
-        AlertDialog.Builder(this).setTitle("Enable app shortcuts?")
-            .setMessage("Recommended Fn + letter shortcuts are active only on the built-in Titan keyboard in linked apps. Alt symbols remain native. Editing shortcuts stay native in text fields. With Unified on, Fn + A can open Gallery on the WhatsApp attachment sheet. Calls, purchases and payment authorization are not offered. Switch off Personal shortcuts at any time.")
-            .setNegativeButton("Not now") { _,_-> if(page=="profiles") show("profiles") }
+        AlertDialog.Builder(this).setTitle("Enable keyboard shortcuts?")
+            .setMessage("Universal Fn actions work on the built-in Titan keyboard wherever a reliable control is recognised. Optional app optimisations and your taught actions take precedence where applicable. Alt symbols and native editing remain available. Calls, purchases and payment authorisation are not automatic shortcuts. Switch off Personal shortcuts at any time.")
+            .setNegativeButton("Not now") { _,_-> if(page in setOf("profiles","optimisations")) show(page,true) }
             .setPositiveButton("Start") { _,_->
-                autoLink(); prefs.edit().putBoolean(PersonalSettings.ENABLED,true).apply(); show("profiles")
-            }.setOnCancelListener { if(page=="profiles") show("profiles") }.show()
+                autoLink(); prefs.edit().putBoolean(PersonalSettings.ENABLED,true).apply(); show(page,true)
+            }.setOnCancelListener { if(page in setOf("profiles","optimisations")) show(page,true) }.show()
     }
     private fun profilesPage() {
         header("Shortcuts",true)
-        add(content,segments(listOf("Global","Apps","My actions"),tab){ hub(it) },8,4)
-        when(tab){ 0->globalPage();1->appsPage();2->actionsPage() }
+        add(content,segments(listOf("Global","Universal","My actions"),tab){ hub(it) },8,4)
+        when(tab){ 0->globalPage();1->universalPage();2->actionsPage() }
+    }
+    private fun universalPage(){
+        val panel=card(content,p.surface,14,8)
+        toggle(panel,"Personal & universal shortcuts","Enables Fn actions and teaching. Native editing keys keep priority.",prefs.getBoolean(PersonalSettings.ENABLED,false)){
+            if(it)startTrial() else { prefs.edit().putBoolean(PersonalSettings.ENABLED,false).apply();show("profiles",true) }
+        }
+        toggle(panel,"Universal Fn","Recognise available actions in any eligible app.",prefs.getBoolean(Unbound.AUTO,true)){
+            prefs.edit().putBoolean(Unbound.AUTO,it).apply()
+        }
+        section("Meaning")
+        val groups=listOf("Navigate" to listOf('S' to "Search",'B' to "Back",'H' to "Home",'M' to "More options"),
+            "Communicate" to listOf('N' to "New / compose",'D' to "Inbox",'F' to "Attachments",'M' to "Microphone"),
+            "Media & content" to listOf('P' to "Play / pause",'G' to "Gallery",'L' to "Library / like",'U' to "Bookmark",'O' to "Now playing",'I' to "Information"))
+        for((title,items) in groups){
+            val c=card(content,p.surface,14,8);add(c,text(title,17f,true))
+            for((key,name) in items)caption(c,"Fn + $key    ·    $name",8,p.fg)
+        }
+        caption(content,"Only unique, verified actions get direct Fn keys. Ambiguous actions stay in X-Ray. App remaps and taught keys may take precedence.",8)
+        section("Patterns")
+        val c=card(content,p.surface,14,8)
+        add(c,text("Q W E R T Y",20f,true));caption(c,"Vertical rows, menus and search results. First fully visible eligible row starts at Q; ambiguous slots are left empty.")
+        divider(c);add(c,text("A B C D …",20f,true));caption(c,"Horizontal tabs and filters. Plain letters inside X-Ray; reserved shortcuts are not borrowed.")
+        divider(c);add(c,text("Q W E    A S D    Z X C",16f,true));caption(c,"Keyboard-shaped grids. Fixed letters and reserved keys take priority.")
+        section("Other actions")
+        caption(content,"Reply, forward, share, edit, rename, filter, sort, refresh, download, expand, close, select, undo, media transport and more can be reached through X-Ray when exposed. Not all have permanent Fn keys.",4)
+        navigation(content,"Practise universal patterns","Use sample data, not a specific app"){show("playground")}
+        navigation(content,"Personal shortcuts & macros"){tab=2;show("profiles",true)}
+    }
+    private fun advancedPage(){
+        header("Advanced")
+        navigation(content,"App optimisations","Optional compatibility settings and app remaps"){show("optimisations")}
+        navigation(content,"Labs","Resolver toggle and experiments"){show("labs")}
     }
     private fun appsPage() {
         autoLink()
         val trial=card(content,p.surface,14,12)
         toggle(trial,"Personal shortcuts","Turn off to restore normal Fn + letter behaviour.",prefs.getBoolean(PersonalSettings.ENABLED,false)) { on->
-            if(on) startTrial() else { prefs.edit().putBoolean(PersonalSettings.ENABLED,false).apply(); show("profiles") }
+            if(on) startTrial() else { prefs.edit().putBoolean(PersonalSettings.ENABLED,false).apply(); show(page,true) }
         }
         toggle(content,"Universal Fn","Fn + Q W E R T Y opens visible rows 1–6 in recognised lists. Taught keys and custom bindings take priority.",prefs.getBoolean(Unbound.AUTO,true)){prefs.edit().putBoolean(Unbound.AUTO,it).apply()}
         navigation(content,"Universal keys","S Search  ·  F Attach  ·  N New"){
@@ -446,7 +481,7 @@ class MainActivity : Activity() {
         }
         val count=prefs.all.keys.count { it.startsWith("learned/") || it.startsWith("scope/") }
         navigation(content,"Dictionary","$count saved · Add apps or change a key") { dictionaryApps() }
-        navigation(content,"App assignments","Review enabled actions and conflicts") { show("shortcuts") }
+        navigation(content,"App optimisations","Manage compatibility rules and remaps") { show("optimisations") }
         navigation(content,"Manage screen keys and badges","Remove a rule or pin") {
             val rules=prefs.all.keys.filter { it.startsWith("scope/") || it.startsWith("visibility/") || it.startsWith("learned/") && prefs.getString(it,"").orEmpty().endsWith(":favorite") }.sorted()
             if(rules.isEmpty())Toast.makeText(this,"No custom rules yet",Toast.LENGTH_SHORT).show()
@@ -486,12 +521,12 @@ class MainActivity : Activity() {
     }
     private fun practice(){
         header("Playground",true)
-        caption(content,"Two thumbs. Nine tiny missions. Practise in any order. Nothing leaves the demo.")
+        caption(content,"Practise transferable keyboard patterns on sample inboxes, conversations, media and feeds. Nothing leaves the demo.")
         fun open(i:Int){startActivity(android.content.Intent(this,PlaygroundActivity::class.java).putExtra("lesson",i))}
         val progress=getSharedPreferences("practice",0)
         val pending=(0..8).filterNot { progress.getBoolean("done$it",false) }
         button(content,if(pending.isEmpty())"Replay from the start" else "Continue   ·   "+(9-pending.size)+" / 9 practised"){open(pending.firstOrNull() ?:0)}
-        val titles=listOf("Seen at 2 AM","Double trouble","X-Ray vision","Pick a row","Hold my playlist","Teach me, genius","Mic check","Doomscroll responsibly","One more Reel")
+        val titles=listOf("Focus and send","Notification reply","Discover controls","Tabs and lists","Row actions","Teach a shortcut","Voice and hold","Read and scroll","Media playback")
         val tips=listOf("Focus, type and send","Reply from notifications","Reveal shortcuts","Tabs and lists","Hold for options","Teach a key • optional preview","Point and hold","Continuous scrolling","Pause and resume")
         titles.forEachIndexed { i,t->
             when(i){0->section("Everyday");2->section("Explore");5->section("Make it yours");7->section("Ready to Scroll")}
@@ -505,16 +540,8 @@ class MainActivity : Activity() {
     private fun labs() {
         header("Labs")
         val engine=card(content)
-        toggle(engine,"Unified Resolver","Pattern-first X-Ray. Dotted letters work with Fn; other badges are plain-letter choices. Turn off for Classic. Saved keys stay the same.",prefs.getBoolean(Resolution.KEY,true)){
+        toggle(engine,"Unified Resolver","Structure-first X-Ray. Dotted letters work with Fn even with X-Ray closed. Other badges are visible selections. Turn off for Classic. Saved keys stay the same.",prefs.getBoolean(Resolution.KEY,true)){
             prefs.edit().putBoolean(Resolution.KEY,it).apply()
-        }
-        navigation(content,"Shortcut Inspector","Recent decisions from BlackBox"){
-            val recent=BlackBox.report().split("\n\n").drop(1).take(6).joinToString("\n\n"){ block->
-                val rows=block.lines()
-                val events=rows.filter { line->listOf("engine=","decision queue_ms=","stage=","picker rows","requested=","slot=","reason=","CHECK ","native request","assigned ","first draw","stop ","demo routed","dispatch ","pass through","overlay avoidance","focus","menu rows").any { line.contains(it) } }
-                rows.first()+"\n"+events.takeLast(5).joinToString("\n").ifBlank { "Unverified" }
-            }
-            AlertDialog.Builder(this).setTitle("Shortcut Inspector").setMessage("Requested means Android accepted an action. Check the app for the result.\n\n"+recent.ifBlank { "No recorded sessions." }).setPositiveButton("Done",null).show()
         }
         val panel=card(content)
         toggle(panel,"Instagram Story tap","Use one verified tile tap instead of a standard click. Experimental. Only for the Instagram feed.",prefs.getBoolean("story_tap",false)) {
@@ -523,7 +550,7 @@ class MainActivity : Activity() {
         toggle(panel,"Reels tap fallback","Allow a single tap on an identified Reel when no playback button is exposed. Instagram may mute instead.",prefs.getBoolean("reels_tap",false)) {
             prefs.edit().putBoolean("reels_tap",it).apply()
         }
-        navigation(content,"Privacy & diagnostics"){show("diagnostics")}
+        navigation(content,"Diagnostics"){show("diagnostics")}
         navigation(content,"Focus activity"){show("activity")}
     }
     private fun dictionaryApps() {
@@ -859,14 +886,14 @@ class MainActivity : Activity() {
         section("Controls")
         navigation(content,"X-Ray"){show("xray")}
         navigation(content,"Ready to Scroll"){show("scroll")}
-        navigation(content,"Black Box Inspector","Private · review and compare manual scans"){show("scans")}
+        navigation(content,"Diagnostics","Black Box, Inspector, Logs and export"){show("diagnostics")}
         navigation(content,"App access","Exclude selected apps or allow only a few"){show("excluded")}
         section("Your setup")
         navigation(content,"Accessibility settings"){openAccessibility()}
         navigation(content,"Backup & restore"){show("backup")}
-        navigation(content,"Labs","Experiments, activity and diagnostics"){show("labs")}
-        navigation(content,"About TypeFocus","1.0.3 · Private"){
-            AlertDialog.Builder(this).setTitle("TypeFocus 1.0.3").setMessage("Pattern-first X-Ray  ·  Private build 40\n\nMade for physical keyboards. Accessibility lets TypeFocus read visible controls and perform the actions you choose. Settings and diagnostics stay on the device until you export them.").setPositiveButton("Done",null).show()
+        navigation(content,"Advanced","App optimisations and experiments"){show("advanced")}
+        navigation(content,"About TypeFocus","1.0.4 · Private"){
+            AlertDialog.Builder(this).setTitle("TypeFocus 1.0.4").setMessage("Structure-first X-Ray  ·  Private build 41\n\nMade for physical keyboards. Accessibility lets TypeFocus read visible controls and perform the actions you choose. Settings and diagnostics stay on the device until you export them.").setPositiveButton("Done",null).show()
         }
     }
     private fun preferences() {
@@ -1168,7 +1195,7 @@ class MainActivity : Activity() {
             }.show()
     }
     private fun scans(){
-        header(if(selecting)"${scanSelection.size} selected" else "Black Box Inspector")
+        header(if(selecting)"${scanSelection.size} selected" else "Inspector")
         val scans=ScanStore.list(this)
         val all=scans.map { it.getLong("time") }
         if(scans.isNotEmpty()){
@@ -1238,17 +1265,39 @@ class MainActivity : Activity() {
         }
     }
     private fun diagnostics() {
-        header("Privacy & diagnostics")
-        navigation(content,"Black Box Inspector","Manual scans"){show("scans")}
-        val c=card(content,p.surface,16,12); add(c,text("Private by design",20f,true)); caption(c,"TypeFocus inspects the current interface when you trigger a shortcut or press Enter with Smart Send enabled. No account, cloud or internet permission is required. Recent outcome records stay on your device.",8)
+        header("Diagnostics")
+        navigation(content,"Black Box","Shortcut decisions, timings and failures"){show("blackbox")}
+        navigation(content,"Inspector","Manual structural scans and comparisons"){show("scans")}
+        navigation(content,"Logs","Focus outcomes, runtime diagnostics and key probe"){show("logs")}
+        button(content,"Export all diagnostics",true,12){
+            AlertDialog.Builder(this).setTitle("Export all local reports?")
+                .setMessage("Includes three separate redacted reports. App identifiers, timestamps, resource IDs and bounds may be included. No screenshots or ordinary keystrokes.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Export"){_,_->
+                    try { startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("application/zip").putExtra(Intent.EXTRA_TITLE,"TypeFocus-Diagnostics.zip"),914) }
+                    catch(_:Exception){ Toast.makeText(this,"No document picker available",Toast.LENGTH_SHORT).show() }
+                }.show()
+        }
+        caption(content,"Private by design. All reports stay on this device until you export them. Tap the configured report key to flag an action; hold it to capture a structural scan.",12)
+    }
+    private fun blackBoxPage(){
+        header("Black Box")
         val box=card(content,p.surface,16,12)
         add(box,text("Black Box",19f,true))
         toggle(box,"Record overlay sessions","Local per-app totals until cleared. Keeps 200 recent sessions and up to 30 flagged sessions. Includes app names, control IDs, bounds and timings.",prefs.getBoolean(BlackBox.ENABLE,true)) {
             prefs.edit().putBoolean(BlackBox.ENABLE,it).apply(); BlackBox.enable(it)
         }
+        navigation(content,"Recent shortcut decisions","Read recent Black Box sessions"){
+            val recent=BlackBox.report().split("\n\n").drop(1).take(6).joinToString("\n\n"){ block->
+                val rows=block.lines()
+                val events=rows.filter { line->listOf("engine=","decision queue_ms=","stage=","picker rows","requested=","slot=","reason=","CHECK ","native request","assigned ","first draw","stop ","demo routed","dispatch ","pass through","overlay avoidance","focus","menu rows").any { line.contains(it) } }
+                rows.first()+"\n"+events.takeLast(5).joinToString("\n").ifBlank { "Unverified" }
+            }
+            AlertDialog.Builder(this).setTitle("Recent shortcut decisions").setMessage("Requested means Android accepted an action. Check the app for the result.\n\n"+recent.ifBlank { "No recorded sessions." }).setPositiveButton("Done",null).show()
+        }
         caption(box,BlackBox.latest(),8)
         navigation(box,"Flag last session",when(prefs.getString(BlackBox.MARK,"K")){"Off"->"Off";else->"Fn + "+prefs.getString(BlackBox.MARK,"K")}) {
-            choice("Report a missed action",arrayOf("Fn + K","Fn + J","Off"),arrayOf("K","J","Off"),BlackBox.MARK,"K") { show("diagnostics") }
+            choice("Report a missed action",arrayOf("Fn + K","Fn + J","Off"),arrayOf("K","J","Off"),BlackBox.MARK,"K") { show("blackbox",true) }
         }
         button(box,"Mark last session as failed",false,8) {
             Toast.makeText(this,if(BlackBox.mark()) "Session flagged" else "No recorded session",Toast.LENGTH_SHORT).show()
@@ -1258,8 +1307,11 @@ class MainActivity : Activity() {
             catch(_:Exception){ Toast.makeText(this,"No document picker available",Toast.LENGTH_LONG).show() }
         }
         button(box,"Clear Black Box",false,8) {
-            AlertDialog.Builder(this).setMessage("Delete all overlay records?").setNegativeButton("Cancel",null).setPositiveButton("Clear") { _,_-> BlackBox.clear(); show("diagnostics") }.show()
+            AlertDialog.Builder(this).setMessage("Delete all overlay records?").setNegativeButton("Cancel",null).setPositiveButton("Clear") { _,_-> BlackBox.clear(); show("blackbox",true) }.show()
         }
+    }
+    private fun logsPage(){
+        header("Logs")
         val detail=card(content,p.surface,16,12); add(detail,text("Latest result",16f,true)); liveResult=text("",13f,false,p.muted); add(detail,liveResult!!,8)
         val probe=card(content,p.surface,16,12)
         add(probe,text("X-Ray key probe",18f,true))
@@ -1285,10 +1337,36 @@ class MainActivity : Activity() {
                     catch(_:Exception){pendingExport=null; Toast.makeText(this,"No document picker available",Toast.LENGTH_LONG).show()}
                 }.show()
         }
-        caption(content,"Report contains the last ${FocusActivityStore.LIMIT} completed attempts. Detailed structural failure logs are still available over ADB.",12)
+        navigation(content,"Recent focus decisions"){show("activity")}
+        button(content,"Clear focus logs",false,10){
+            AlertDialog.Builder(this).setMessage("Delete local focus activity logs?").setNegativeButton("Cancel",null)
+                .setPositiveButton("Clear"){_,_->FocusActivityStore.clear(prefs);show("logs",true)}.show()
+        }
+        caption(content,"Report contains the last ${FocusActivityStore.LIMIT} completed attempts. Full Android logcat still requires ADB.",12)
     }
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?) {
         super.onActivityResult(requestCode,resultCode,data)
+        if(requestCode==914){
+            if(resultCode==RESULT_OK){
+                val uri=data?.data ?:return
+                val black=BlackBox.report()
+                val runtime=FocusActivityStore.report(prefs)
+                val scans=ScanStore.list(this)
+                Thread {
+                    val ok=runCatching {
+                        val structure=java.io.StringWriter().also { ScanStore.writeBatch(it,scans) }.toString()
+                        java.util.zip.ZipOutputStream(requireNotNull(contentResolver.openOutputStream(uri,"w"))).use { zip->
+                            for((name,report) in listOf("BlackBox.txt" to black,"Inspector.txt" to structure,"Logs.txt" to runtime)){
+                                zip.putNextEntry(java.util.zip.ZipEntry(name))
+                                zip.write(report.toByteArray(Charsets.UTF_8));zip.closeEntry()
+                            }
+                        }
+                    }.isSuccess
+                    runOnUiThread { Toast.makeText(this,if(ok)"Diagnostics saved" else "Export failed",Toast.LENGTH_SHORT).show() }
+                }.start()
+            }
+            return
+        }
         if(requestCode in 911..912) {
             if(resultCode==RESULT_OK)data?.data?.let { backupFile(it,requestCode==911) }
             return

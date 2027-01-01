@@ -88,12 +88,13 @@ class FocusService : AccessibilityService() {
         if(key=="shade_reply")replies.cancel()
         if(key=="recall_enabled" && !prefs.getBoolean("recall_enabled",true))recall.cancel()
         if(key==ScanStore.ENABLE || key==BlackBox.MARK){
+            xray.stop("preference changed")
             inspector.interrupt()
             Insights.enabled=prefs.getBoolean(ScanStore.ENABLE,true) && prefs.getString(BlackBox.MARK,"K")!="Off"
         }
         if(key=="scroll_on" && !prefs.getBoolean("scroll_on",true))scrolling.stop()
         if(key == SMART_SEND || key=="clear_modifiers") updateInputMethodFlag()
-        if(key == XRAY_ENABLED || key == XRAY_THEME || key==PersonalSettings.ENABLED || key?.startsWith(PersonalSettings.PREFIX)==true) xray.stop("preference changed")
+        if(key == Resolution.KEY || key==Unbound.AUTO || key == XRAY_ENABLED || key == XRAY_THEME || key==PersonalSettings.ENABLED || key?.startsWith(PersonalSettings.PREFIX)==true) xray.stop("preference changed")
     }
     override fun onServiceConnected() {
         super.onServiceConnected(); ShortcutConfig.firstInstall(prefs); BlackBox.init(this); if(!prefs.contains(ShortcutConfig.HAPTIC))prefs.edit().putString(ShortcutConfig.HAPTIC,"subtle").apply()
@@ -281,8 +282,9 @@ class FocusService : AccessibilityService() {
             event.hasModifiers(KeyEvent.META_CTRL_ON) &&
             event.device?.let { !it.isExternal && it.name=="TitanKey" }==true &&
             allowed(activePackage()) && !cachedChord.matches(event) &&
-            !(prefs.getBoolean(SMART_SEND,false) && ShortcutConfig.getSend(prefs).matches(event)) &&
-            (runCatching { inspector.begin(event) }.getOrDefault(false) || BlackBox.mark().also { if(it)vibrate() })) {
+            !(prefs.getBoolean(SMART_SEND,false) && ShortcutConfig.getSend(prefs).matches(event))) {
+            xray.stop("diagnostic report")
+            if(!runCatching { inspector.begin(event) }.getOrDefault(false) && BlackBox.mark())vibrate()
             claimShortcut(event)
             return true
         }
@@ -323,7 +325,7 @@ class FocusService : AccessibilityService() {
         if(down && xray.inMenu && event.device?.isExternal==false &&
             event.keyCode in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z &&
             (event.hasNoModifiers() || event.hasModifiers(KeyEvent.META_CTRL_ON) && event.device?.name=="TitanKey")) {
-            if(xray.key(KeyEvent(KeyEvent.ACTION_DOWN,event.keyCode))) {
+            if(xray.key(event,event.hasModifiers(KeyEvent.META_CTRL_ON))) {
                 consumed.consume(event)
                 return true
             }
@@ -376,6 +378,7 @@ class FocusService : AccessibilityService() {
                     }
                 }
                 if(pkg!=null && allowed(pkg) && (directKey !in KeyDictionary.blocked(prefs,pkg) ||
+                    run.unified && directKey !in PersonalSettings.reserved(prefs) && prefs.getBoolean(Unbound.AUTO,true) ||
                     directKey in "QWERTY" && directKey !in PersonalSettings.reserved(prefs) && prefs.getBoolean(Unbound.AUTO,true) ||
                     directKey !in PersonalSettings.reserved(prefs) && KeyDictionary.enabled(prefs,pkg) &&
                     (prefs.contains(KeyDictionary.base(pkg)+directKey) || prefs.all.keys.any { it.startsWith("scope/$pkg/") && it.endsWith("/$directKey") })) &&

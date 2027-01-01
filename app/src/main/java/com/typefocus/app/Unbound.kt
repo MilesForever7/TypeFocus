@@ -20,15 +20,18 @@ internal object Unbound {
     }
     val actions=linkedMapOf(
         'S' to listOf("search","search button","search tab","open search","action search","search bar","search mail","search in mail","search mail box","search emails","search input","search box","search view","search field","search action","search view container"),
-        'F' to listOf("attach","attachments","attachment","add attachment","attach file","attachment button"),
-        'N' to listOf("new chat","new message","compose","compose email","new note","new conversation"),
-        'P' to listOf("play","pause","play pause","play pause button","play video","pause video"),
+        'F' to listOf("attach","attachments","attachment","add attachment","attach file","attachment button","attach files","add files","add attachment button","upload attachment","open attachment menu","add attachments","add photos and files","add photos or files","add photo or file","add photos and documents"),
+        'N' to listOf("new chat","new message","compose","compose email","new note","new conversation","new post","new tab","create post","compose message","compose mail","new email","new document"),
+        'P' to listOf("play","pause","play pause","play pause button","play video","pause video","play music","pause music","play song","pause song","play track","pause track","resume playback"),
         'B' to listOf("back","navigate up","back button","go back"),
         'H' to listOf("home","home tab","go home"),
         'D' to listOf("inbox","messages","direct messages","direct inbox"),
         'G' to listOf("gallery","photo library","open gallery"),
-        'L' to listOf("library","your library","music library"),
-        'M' to listOf("microphone","voice input","voice search","mic"))
+         'L' to listOf("library","your library","music library","like","unlike","like button","unlike button"),
+        'M' to listOf("microphone","voice input","voice search","mic","more options","overflow menu","menu button","overflow button"),
+        'I' to listOf("information","info button","details","view details","conversation info","contact info"),
+        'U' to listOf("bookmark","bookmark button","save bookmark","saved items","bookmarks"),
+        'O' to listOf("now playing","open player","expand player","open now playing"))
     fun match(id:String,desc:String,text:String):Char? {
         val raw=listOf(id.substringAfterLast('/'),desc,text).filter { it.length in 1..75 }.map(PersonalCatalog::norm)
         return actions.entries.singleOrNull { it.value.any(raw::contains) }?.key

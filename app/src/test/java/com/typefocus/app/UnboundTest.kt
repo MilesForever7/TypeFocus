@@ -46,7 +46,7 @@ class UnboundTest {
         assertEquals('P',Unbound.match("","Play / Pause",""))
         assertEquals('D',Unbound.match("","","Direct messages"))
         assertEquals('M',Unbound.match("","Microphone",""))
-        assertEquals(10,Unbound.actions.size)
+        assertEquals(setOf('S','F','N','P','B','H','D','G','L','M','I','U','O'),Unbound.actions.keys)
     }
     @Test fun ambiguityAndSubstrings(){
         assertNull(Unbound.match("test:id/search","Play",""))

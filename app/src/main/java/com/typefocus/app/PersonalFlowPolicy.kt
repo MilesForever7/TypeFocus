@@ -25,7 +25,8 @@ internal object PersonalFlowPolicy {
         "poll" to setOf("poll"),
         "event" to setOf("event"),
         "schedule" to setOf("schedule","schedule message"),
-        "sticker" to setOf("sticker","stickers"))
+        "sticker" to setOf("sticker","stickers"),
+        "plugins" to setOf("plugins","plugin","tools","available tools","add tools","browse plugins"))
     private val options=mapOf(
         "settings" to setOf("settings"),
         "search" to setOf("search","search messages"),

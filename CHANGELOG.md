@@ -6,6 +6,7 @@ These are source-only snapshots of previously built private test versions; no AP
 
 | Version | Build | Scope | Notes |
 | --- | ---: | --- | --- |
+| 1.0.4 | 41 | Structure-first X-Ray | [Details](docs/1.0.4.md) |
 | 1.0.3 | 40 | Pattern-first X-Ray | [Details](docs/1.0.3.md) |
 | 1.0.2 | 39 | Clustered X-Ray experiment (abandoned) | [Details](docs/1.0.2.md) |
 | 1.0.1 | 38 | Reliability baseline | [Details](docs/1.0.1.md) |

@@ -23,10 +23,12 @@ internal object XRayContext {
     private fun Part.isContentScope()=collection || has("list","grid","picker","panel","section","collection","results")
     private val commands=setOf("back","home","search","menu","more","send","attach","attachment","camera","like","unlike",
         "comment","comments","share","repost","save","bookmark","play","pause","mute","unmute","close","cancel","done",
-        "next","previous","settings","compose","reply","navigation","tab","tabs","overflow","filter","sort","refresh","add")
+        "next","previous","settings","compose","reply","navigation","tab","tabs","overflow","filter","sort","refresh","add",
+        "forward","download","upload","expand","collapse","edit","rename","undo","redo","copy","paste","select","archive","pin","unpin","mark","shuffle","repeat","skip","plugins","tools","folders","file","files")
     private val commandLabels=setOf("back","home","search","more","more options","send","send message","attach","attachment",
         "camera","like","unlike","comment","comments","share","repost","save","bookmark","play","pause","mute","unmute",
-        "close","cancel","done","next","previous","settings","new message","reply","add","filter","sort","refresh")
+        "close","cancel","done","next","previous","settings","new message","reply","add","filter","sort","refresh",
+        "forward","download","upload","expand","collapse","edit","rename","undo","redo","copy","paste","select","select all","archive","pin","unpin","mark as read","mark as unread","shuffle","repeat","next track","previous track","skip","plugins","tools","files","browse files")
     fun functional(id:String,description:String,clazz:String,editable:Boolean):Boolean {
         if(editable) return true
         val tokens=words(id)
@@ -63,9 +65,15 @@ internal object XRayContext {
             val inside=items.filter { other->other.path.dropLast(1).any { it.index==id } && leaf.box.contains(other.path.last().box) }
             val hasCollection=inside.any { it.path.dropLast(1).any { p->p.collection && leaf.box.contains(p.box) } }
             val hasEditor=inside.any { it.editable }
-            if(inside.size>=3 && (hasCollection || hasEditor || leaf.has("dialog","sheet","panel","popup")))id else null
+            val simpleMenu=inside.filter { it.functional && !it.editable }.map { it.path.last().box }.sortedBy { it.top }
+            val vertical=simpleMenu.size>=2 && simpleMenu.all { it.width>=leaf.box.width*.55f } &&
+                simpleMenu.zipWithNext().all { (a,b)->a.bottom<=b.top && abs(a.left-b.left)<=12*density }
+            if(inside.size>=2 && (hasCollection || hasEditor || leaf.has("dialog","sheet","panel","popup") || vertical))id else null
         }
-        return candidates.singleOrNull()
+        return candidates.singleOrNull() ?: candidates.singleOrNull { id->items.none { item->
+            item.path.any { it.index==id } && item.path.any { it.index in candidates && it.index!=id &&
+                item.path.indexOfFirst { p->p.index==it.index }>item.path.indexOfFirst { p->p.index==id } }
+        } }
     }
     fun primaryReply(id:String,desc:String,text:String):Boolean {
         val tokens=words(id)

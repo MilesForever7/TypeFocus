@@ -46,7 +46,7 @@ internal object FocusActivityStore {
     fun clear(p: SharedPreferences) { p.edit().remove(TOTAL).remove(SUCCESS).remove(ALREADY).remove(APPS).remove(EVENTS).apply() }
     fun time(ms: Long) = SimpleDateFormat("dd MMM HH:mm:ss",Locale.getDefault()).format(Date(ms))
     fun report(p: SharedPreferences): String = buildString {
-        appendLine("TypeFocus 0.5.0 - local diagnostics")
+        appendLine("TypeFocus - local diagnostics")
         appendLine("Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})")
         appendLine("Shortcut: ${ShortcutConfig.get(p).label}")
         appendLine("Smart Send: ${p.getBoolean(FocusService.SMART_SEND,false)}; shortcut: ${ShortcutConfig.getSend(p).label}")
