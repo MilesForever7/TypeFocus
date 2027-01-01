@@ -2,10 +2,11 @@
 
 ## Development source snapshots
 
-These are snapshots of previously built private test versions. 1.0.1 (build 38) is now the recommended downloadable APK; 1.0.0 and 1.0.2–1.0.5 remain source-only here. Historical notes describe the builds when created, not verified compatibility. Comparison baseline: 1.0.1 (preferred device-tested reference); 1.0.2 clustering was abandoned. Later X-Ray mapping remains experimental.
+These are snapshots of previously built private test versions. 1.0.1 (build 38) is now the recommended downloadable APK; 1.0.0 and 1.0.2–1.0.6 remain source-only here. Historical notes describe the builds when created, not verified compatibility. Comparison baseline: 1.0.1 (preferred device-tested reference); 1.0.2 clustering was abandoned. Later X-Ray mapping remains experimental.
 
 | Version | Build | Scope | Notes |
 | --- | ---: | --- | --- |
+| 1.0.6 | 43 | Shared list assignment, point protection, Inspector and viewer controls | [Details](docs/1.0.6.md) |
 | 1.0.5 | 42 | List, picker, diagnostics and media reliability | [Details](docs/1.0.5.md) |
 | 1.0.4 | 41 | Structure-first X-Ray | [Details](docs/1.0.4.md) |
 | 1.0.3 | 40 | Pattern-first X-Ray | [Details](docs/1.0.3.md) |

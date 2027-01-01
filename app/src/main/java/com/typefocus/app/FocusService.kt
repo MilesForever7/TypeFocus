@@ -254,7 +254,7 @@ class FocusService : AccessibilityService() {
             if(!studio.holding)studio.cancel()
             xray.stop("diagnostic report")
             if(!runCatching { inspector.begin(event) }.getOrDefault(false)){
-                val marked=BlackBox.mark()
+                val marked=FlowRules.scanAllowed(app) && BlackBox.mark(app)
                 if(marked)vibrate()
                 android.widget.Toast.makeText(this,if(marked)"Marked · Inspector unavailable" else "Report unavailable · check Diagnostics",android.widget.Toast.LENGTH_SHORT).show()
             }

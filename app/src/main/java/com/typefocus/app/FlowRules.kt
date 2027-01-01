@@ -55,6 +55,28 @@ internal object FlowRules {
     private val protectedField=Regex("(^|[^a-z0-9])(pin|passcode|password|otp|cvv|security_code|verification_code|card_number|credit_card|debit_card|bank_account|checkout|payment|login|sign_in|signin|two_factor|recovery_phrase|passphrase|cvv2|verification|security[ _-]code|credit[ _-]card|card[ _-]number|one[ _-]time)([^a-z0-9]|$)",RegexOption.IGNORE_CASE)
     private val camel=Regex("([a-z])([A-Z])")
     fun risk(id:String)=protectedField.containsMatchIn(camel.replace(id.substringAfterLast('/'),"$1_$2"))
+    // Only these leaf buttons may be omitted from a report. Never waive
+    // password, sensitive-data, editable, input-type, app or window checks.
+    fun omitPaymentIcon(id:String,button:Boolean,click:Boolean,leaf:Boolean,field:Boolean,sensitive:Boolean)=
+        button && click && leaf && !field && !sensitive &&
+        id.substringAfterLast('/') in setOf("payment_button","menuitem_payment_rupee_icon")
+    fun statusFooter(pkg:String,id:String,interactive:Boolean,top:Float,bottom:Float,width:Float)=
+        pkg==WA && id.contains("bottom_sheet") && !interactive &&
+            top in .70f.. .78f && bottom>=.98f && width>=.94f
+    const val STORY_HOLD=330L
+    fun holdDelay(motion:Motion)=when(motion){
+        Motion.FREEZE->0L
+        Motion.FAST->150L
+        Motion.STORY_EDGE->STORY_HOLD
+        else->-1L
+    }
+    fun edgeFractions(fast:Boolean,right:Boolean):List<Float>{
+        val left=if(fast)listOf(.055f,.085f,.115f) else listOf(.12f,.16f,.09f)
+        return if(right)left.map { 1f-it } else left
+    }
+    fun refreshPicker(action:String,shown:Boolean,attempt:Int)=
+        !shown && action in setOf("attach","choices") && (attempt==1 || attempt==4)
+
     fun category(id:String):String {
         val field=id.substringAfterLast('/').lowercase()
         return when {

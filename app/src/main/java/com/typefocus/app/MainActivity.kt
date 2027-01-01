@@ -321,7 +321,7 @@ class MainActivity : Activity() {
     private fun home() {
         header("TypeFocus",true)
         val hero=card(content,p.accent,15,9)
-        add(hero,text("TYPEFOCUS   /   1.0.5",12f,true,p.ink))
+        add(hero,text("TYPEFOCUS   /   1.0.6",12f,true,p.ink))
         status=text("Ready to type.",25f,true,p.ink); add(hero,status!!,9)
         statusDetail=text("",14f,false,hex("#514236")); add(hero,statusDetail!!,6)
         statusAction=button(hero,"Enable accessibility",true,12) {
@@ -366,7 +366,7 @@ class MainActivity : Activity() {
         }
         navigation(content,"Playground","Safe practice with sample data"){show("playground")}
         tip("Hold a row","Hold Fn + a row letter to reveal available actions. Release the letter, then use W or Fn + W for the second menu row.")
-        tip("Mic","Teach a recognised WhatsApp mic by touch. Choose H for Hold. For other mics use a point with H. On a real chat, releasing the letter can send audio.")
+        tip("Mic","Hold Fn + M on a recognised mic if the key is free. A taught shortcut takes priority. On a real chat, releasing the letter can send audio.")
         tip("My actions","Macros combine ordered steps. Use Preview before running one.")
         tip("App access","If shortcuts are silent, check accessibility, enabled features and the app list in Settings.")
         tip("1   /   2   /   3   /   4","Jump between Home, Shortcuts, Settings and Playground.")
@@ -374,7 +374,7 @@ class MainActivity : Activity() {
         tip("Alt + Fn","Show X-Ray. Keep Alt down and press Fn again for Extended, or use Space then E. A dotted badge also works with Fn on that screen.")
         tip("Fn + key","Use universal actions and QWERTY down recognised lists. Tap to open, hold for options. Personal remaps take priority.")
         tip("Space, then T","Within X-Ray, teach by touch or press a badge. Use Space then P from X-Ray for a point and Space to hide the tip.")
-        tip("Space, then P","Tap a point, choose a letter, then H for Hold. Release the letter to lift. O is a timed long press.")
+        tip("Space, then P","Pick a fixed point outside lists, choose a letter, then H for Hold. Release the letter to lift. O is a timed long press.")
         tip("Ready to Scroll","Hold Alt until the pulse or tap Alt and hold it again, then press Fn. Repeat to switch off. Writing quietly pauses scrolling.")
         navigation(content,"Quick test"){show("test")}
     }
@@ -895,8 +895,8 @@ class MainActivity : Activity() {
         navigation(content,"Accessibility settings"){openAccessibility()}
         navigation(content,"Backup & restore"){show("backup")}
         navigation(content,"Advanced","App optimisations and experiments"){show("advanced")}
-        navigation(content,"About TypeFocus","1.0.5 · Private"){
-            AlertDialog.Builder(this).setTitle("TypeFocus 1.0.5").setMessage("Reliability update  ·  Private build 42\n\nMade for physical keyboards. Accessibility lets TypeFocus read visible controls and perform the actions you choose. Settings and diagnostics stay on the device until you export them.").setPositiveButton("Done",null).show()
+        navigation(content,"About TypeFocus","1.0.6 · Private"){
+            AlertDialog.Builder(this).setTitle("TypeFocus 1.0.6").setMessage("Reliability update  ·  Private build 43\n\nMade for physical keyboards. Accessibility lets TypeFocus read visible controls and perform the actions you choose. Settings and diagnostics stay on the device until you export them.").setPositiveButton("Done",null).show()
         }
     }
     private fun preferences() {

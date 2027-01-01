@@ -42,7 +42,10 @@ internal class Studio(val service:FocusService,val p:SharedPreferences,val xray:
     }
     fun event(e:KeyEvent):Boolean {
         if(!running)return false
-        if(e.action==KeyEvent.ACTION_UP && e.deviceId==device && e.keyCode==key && e.downTime==press)released=true
+        if(e.action==KeyEvent.ACTION_UP && e.deviceId==device && e.keyCode==key && e.downTime==press){
+            released=true
+            if(holdStart!=0L)BlackBox.add("release received age="+(e.eventTime-e.downTime)+" cancelled="+e.isCanceled)
+        }
         if(e.action==KeyEvent.ACTION_DOWN && e.repeatCount==0 && !KeyEvent.isModifierKey(e.keyCode)){
             cancel()
             return e.keyCode==KeyEvent.KEYCODE_BACK
@@ -135,12 +138,13 @@ internal class Studio(val service:FocusService,val p:SharedPreferences,val xray:
         if(mode=="hold"){
             holdStart=SystemClock.uptimeMillis()
             limit=holdStart+(p.getString("hold_limit","15")?.toLongOrNull()?.coerceIn(5,60) ?: 15L)*1000
+            BlackBox.add("hold started source="+(if(fromScroll)"viewer" else "shortcut")+" latency="+(holdStart-e.downTime))
             var count=0
             var lastX=x
             val offset=if(x+1<box.right)1 else -1
             fun piece(prev:GestureDescription.StrokeDescription?) {
                 val more=!released && SystemClock.uptimeMillis()<limit && frame()==viewport
-                val ms=if(more)80L else 1L
+                val ms=if(!more)1L else if(fromScroll)105L else 80L
                 // Keep successive segments connected, with distinct start and end samples.
                 val dest=if(more && lastX==x)x+offset else x
                 val segment=Path().apply {moveTo(lastX.toFloat(),y.toFloat());lineTo(dest.toFloat(),y.toFloat())}

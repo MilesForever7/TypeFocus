@@ -388,7 +388,9 @@ internal class ScrollMode(val s:FocusService,val p:SharedPreferences,val main:Ha
                 if(canvas || videoRoot || pages || list || ScrollSession.panel(id,cls,true,true)){
                     val b=Rect().also(n::getBoundsInScreen)
                     if(b.intersect(viewport)){
-                        if(ScrollSession.panel(id,cls,n.isClickable || n.isScrollable,b.height()<viewport.height()*.84))sheet=true
+                        // Supported viewers classify panels and permanent controls together below.
+                        if(pkg !in setOf(FlowRules.WA,FlowRules.IG,FlowRules.SNAP) &&
+                            ScrollSession.panel(id,cls,n.isClickable || n.isScrollable,b.height()<viewport.height()*.84))sheet=true
                         if(b.height()>=viewport.height()*.54 && b.width()>=viewport.width()*.34 &&
                             b.centerX() in viewport.left+viewport.width()/4..viewport.right-viewport.width()/4){
                             if(videoRoot){viewerRoot=true;reelSurface=true}

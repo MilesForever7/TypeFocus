@@ -183,7 +183,7 @@ internal class XRayController(
     private var taughtVisible=emptyMap<Char,String>()
     private fun labelCount()=targets.size+pointBadges.size
     private data class ExpectedTeach(val value:String,val window:Int,val bounds:Rect?,val witness:Int?,val point:Pair<Int,Int>?)
-    private data class Scan(val nodes:List<Candidate>,val complete:Boolean,val protected:Boolean,val visited:Int,val longOnly:Int,val disabled:Int,val panel:XRayBox?=null)
+    private data class Scan(val nodes:List<Candidate>,val complete:Boolean,val protected:Boolean,val visited:Int,val longOnly:Int,val disabled:Int,val panel:XRayBox?=null,val movingRegions:List<XRayBox> = emptyList())
 
     private fun bounds(n:Node)=Rect().also { n.getBoundsInScreen(it) }
     private fun geometry(r:Node):Geometry {
@@ -447,6 +447,7 @@ internal class XRayController(
         val queue=ArrayDeque<Entry>()
         val kept=ArrayList<Candidate>()
         val structure=ArrayList<StructureTree.Part>()
+        val movingRegions=ArrayList<XRayBox>()
         val deadline=minOf(SystemClock.uptimeMillis()+(if(retryUsed) RETRY_MS else SCAN_MS),run?.end ?: Long.MAX_VALUE)
         var foregroundPanel:XRayBox?=null
         var visited=0; var longOnly=0; var disabled=0; var complete=true; var sensitive=false
@@ -457,7 +458,16 @@ internal class XRayController(
                 val (n,depth,ancestors,parentIndex,parentPath)=queue.removeFirst()
                 try {
                     visited++
-                    if(!sameWindow(n,r) || !n.isVisibleToUser && !origin.contains("swiggy",true)) continue
+                    if(!sameWindow(n,r))continue
+                    // Some pickers expose a hidden layout wrapper around visible children.
+                    // Only traverse it during explicit picker discovery. A hidden node
+                    // itself must never become a target, label, or action owner.
+                    if(!n.isVisibleToUser && !origin.contains("swiggy",true)){
+                        if(!unified || continuation?.action !in setOf("attach","choices") ||
+                            n.childCount==0 || n.isPassword || editable(n) ||
+                            FlowRules.risk(n.viewIdResourceName.orEmpty()) ||
+                            android.os.Build.VERSION.SDK_INT>=34 && n.isAccessibilityDataSensitive)continue
+                    }
                     if(n.isVisibleToUser && editable(n) && n.isFocused)capture?.editor=true
                     if(n.isVisibleToUser && protected(n)) { sensitive=true; break }
                     if(n.isVisibleToUser)capture?.record(n,depth,visited,parentIndex)
@@ -476,6 +486,7 @@ internal class XRayController(
                     val id=n.viewIdResourceName.orEmpty().substringAfterLast('/')
                     val collection=n.collectionInfo!=null || clazz.endsWith("RecyclerView") ||
                         clazz.endsWith("ListView") || clazz.endsWith("GridView")
+                    if(inView && (collection || n.isScrollable && !editable(n)))movingRegions.add(box(visible))
                     val path=parentPath+XRayContext.Part(visited,id,clazz,collection,box(if(inView) visible else raw))
                     val named=!n.contentDescription.isNullOrBlank() || (!editable(n) && !n.text.isNullOrBlank())
                     if(unified && inView){
@@ -659,7 +670,7 @@ internal class XRayController(
                 snap.protected=sensitive
                 if(snap.complete)snap.screen=pointScreen(kept)
             }
-            return Scan(kept,complete,sensitive,visited,longOnly,disabled,foregroundPanel)
+            return Scan(kept,complete,sensitive,visited,longOnly,disabled,foregroundPanel,movingRegions)
         } catch(e:RuntimeException) {
             kept.forEach { it.node.recycle() }; throw e
         } finally { run?.let { it.nodes+=visited };queue.forEach { it.node.recycle() } }
@@ -775,17 +786,10 @@ internal class XRayController(
     private fun pickerEnabled()=prefs.getBoolean(Unbound.AUTO,true) && (automatic() || origin=="com.android.settings")
     private fun listRows(nodes:List<Candidate>,clip:Rect,includeEdges:Boolean=false):List<Candidate> {
         if(origin=="com.phonepe.app")return emptyList()
-        if(unified && nodes.any { it.structuralMember }){
-            val verified=nodes.filter { it.structuralSlot!=null && !it.structuralClipped }
-                .sortedBy { it.structuralSlot }
-            // Existing proven rows may handle variable heights; don't discard
-            // a complete native run only because the structural recognizer
-            // found no verifiable action at a particular position.
-            // A wrapper with no primary action must not suppress the original list detector.
-            if(verified.isNotEmpty() && nodes.none { c->c.structuralMember && c.structuralSlot==null &&
-                c.node.isClickable && c.visible.width()>=clip.width()*.72f && verified.none { it.index in c.ancestors || c.index in it.ancestors } })
-                return verified
-        }
+        // Start with complete native rows, across all Android widget types.
+        // A structural subset cannot pre-empt a longer, verified native list.
+        val verified=if(unified)nodes.filter { it.structuralSlot!=null && !it.structuralClipped }
+            .sortedBy { it.structuralSlot } else emptyList()
         val dm=origin=="com.instagram.android" && (inboxTabs(nodes).isNotEmpty() || nodes.any { it.stamp.id.endsWith("/direct_tab") && it.node.isSelected })
         val groups=nodes.filter { c ->
             val b=c.visible
@@ -819,8 +823,13 @@ internal class XRayController(
         // Ignore a smaller collection only when one list is clearly dominant.
         val bySize=groups.filter { g->!unified || g.sortedBy { it.visible.top }.zipWithNext().all { (a,b)->a.visible.bottom<=b.visible.top } }
             .sortedByDescending { it.size }
-        val rows=bySize.firstOrNull()?.takeIf { MenuShape.dominant(it.size,bySize.getOrNull(1)?.size ?:0) }
+        val native=bySize.firstOrNull()?.takeIf { MenuShape.dominant(it.size,bySize.getOrNull(1)?.size ?:0) }
             ?.sortedBy { it.visible.top }.orEmpty()
+        // Keep structural holes for unsafe or unproven objects. Never substitute
+        // a smaller secondary control when a row owner has no valid action.
+        val rows=StructureTree.reconcile(native,verified,bySize.isNotEmpty()) {
+            it.structuralMember && it.structuralSlot==null
+        }
         if(!rows.zipWithNext().all { (a,b)->a.visible.bottom<=b.visible.top })return emptyList()
         if(includeEdges)return rows
         // A separate playback bar can cover rows which the provider still calls visible.
@@ -848,8 +857,7 @@ internal class XRayController(
     private var headingCount=0
     private val chromeMemory=MappingEngine.ChromeMemory()
     private var patternKeys=emptySet<Char>()
-    private fun spatial(nodes:List<Candidate>,clip:Rect,blocked:Set<Char>):Map<Int,Char> {
-        val rows=listRows(nodes,clip)
+    private fun spatial(nodes:List<Candidate>,clip:Rect,blocked:Set<Char>,rows:List<Candidate> = listRows(nodes,clip)):Map<Int,Char> {
         if(unified)return patternSlots(nodes,clip,blocked,rows)
 
         val out=linkedMapOf<Int,Char>()
@@ -1035,6 +1043,7 @@ internal class XRayController(
         val pos=Spot.read(value.substringBefore(':'))?.position(root.width(),root.height()) ?:return null
         val x=root.left+pos.first;val y=root.top+pos.second
         val mic=scan.nodes.singleOrNull { voice(it.node) && it.visible.contains(x,y) }
+        if(MappingEngine.movingPoint(x,y,scan.movingRegions) && !(mic!=null && value.endsWith(":hold")))return null
         if(!clip.contains(x,y) || scan.panel?.let { x<it.left || x>=it.right || y<it.top || y>=it.bottom }==true ||
             scan.nodes.any { it.visible.contains(x,y) && !usable(it) &&
                 !(mic!=null && value.endsWith(":hold") && it.index in mic.ancestors && !it.node.isPassword && !it.stamp.editable) })return null
@@ -1071,17 +1080,36 @@ internal class XRayController(
         }
         return hidden
     }
-    private fun dictionary(nodes:List<Candidate>,clip:Rect,omit:Set<Int>?=null):Map<Char,Candidate> {
+    // A press and a manual overlay use the same row list, omissions and key owners.
+    private data class Assignment(val rows:List<Candidate>,val bindings:Map<Char,Candidate>,
+        val saved:Map<Char,String> = emptyMap(),val learned:Map<Char,Candidate> = emptyMap())
+    private fun assignment(nodes:List<Candidate>,clip:Rect,hidden:Set<Int>,
+        saved:Map<Char,String> = if(KeyDictionary.enabled(prefs,origin))savedHere(nodes) else emptyMap()):Assignment {
+        val learned=taughtBindings(nodes,saved)
+        val pool=nodes.filter { it.index !in hidden || it in learned.values || visibleRule(it)=="E" }
+        val rows=listRows(pool,clip)
+        return Assignment(rows,dictionary(nodes,clip,pool,rows,saved,learned),saved,learned)
+    }
+    private fun dictionary(nodes:List<Candidate>,clip:Rect,pool:List<Candidate>,rows:List<Candidate>,
+        saved:Map<Char,String>,learned:Map<Char,Candidate>):Map<Char,Candidate> {
         val taught=KeyDictionary.enabled(prefs,origin)
         if(teaching!=0 && active || !taught && !automatic() && !pickerEnabled() || !prefs.getBoolean(PersonalSettings.ENABLED,false) ||
             origin=="com.phonepe.app")return emptyMap()
         val shared=prefs.all.keys.filter { it.startsWith(Unbound.WORLD) }.map { it.last() }.filter { Unbound.global(prefs,origin,it)!=null }
         val used=(if(unified)PersonalSettings.reserved(prefs)+explicitKeys() else KeyDictionary.blocked(prefs,origin))+
             Unbound.macros(prefs,origin).keys+shared
-        val saved=if(taught)savedHere(nodes) else emptyMap()
-        val result=taughtBindings(nodes,saved).toMutableMap()
-        if(automatic() && 'M' !in used && 'M' !in saved){
-            nodes.singleOrNull { voice(it.node) && it.visible==it.bounds }?.let { if(it !in result.values)result['M']=it }
+        val result=learned.toMutableMap()
+        val microphones=nodes.filter { voice(it.node) }
+        if(automatic() && microphones.isNotEmpty()){
+            val mic=microphones.singleOrNull()?.takeIf { it.visible==it.bounds }
+            val reason=when {
+                mic==null->"ambiguous or clipped"
+                mic in result.values->"learned"
+                'M' in used->"manual or system owner"
+                'M' in saved->"saved binding"
+                else->{result['M']=mic;"hold"}
+            }
+            if(!active || !inspected)BlackBox.add("microphone owner=$reason")
         }
         val tiles=nodes.filter { origin=="com.whatsapp" && PersonalFlowPolicy.attachmentTile(it.stamp.id) }
         val grid=mediaGrid(nodes,clip)
@@ -1095,9 +1123,6 @@ internal class XRayController(
             }
             return result
         }
-        val hidden=omit ?: contextOmissions(nodes).keys
-        val pool=nodes.filter { it.index !in hidden || it in result.values || visibleRule(it)=="E" }
-        val rows=listRows(pool,clip)
         val picker=rows.isNotEmpty() && pickerEnabled()
         val protected=PersonalSettings.reserved(prefs)+explicitKeys()+Unbound.macros(prefs,origin).keys+shared+saved.keys
         val unavailable=used+saved.keys+if(picker || unified && nodes.any { it.structuralMember })Spatial.picker.toSet() else emptySet()
@@ -1148,6 +1173,7 @@ internal class XRayController(
             val profile=if(unified)PersonalSettings.profile(prefs,origin) else null
             val owner=profile?.actions?.singleOrNull { a->PersonalSettings.enabled(prefs,profile,a) && PersonalSettings.key(prefs,profile,a)==k }
             if(owner!=null && !PersonalCatalog.matches(owner,id,desc?.toString().orEmpty(),text) && !c.searchChild)continue
+            if(k=='M' && microphones.isNotEmpty())continue
             if(k in unavailable || !unified && tabs.any { layout[it.index]==k } || !usable(c) || c.stamp.editable && k!='S')continue
             if(c.context.path.dropLast(1).any { it.collection } && (c.stamp.id.isBlank() && c.node.contentDescription.isNullOrBlank() || c.visible.width()>=clip.width()*.70f))continue
             entries.getOrPut(k){mutableListOf()}.add(c)
@@ -1174,10 +1200,8 @@ internal class XRayController(
                 if(!snap.complete || snap.protected)return null
                 val item=savedHere(snap.nodes)[key] ?:return null
                 if(!item.endsWith(":finish"))return null
-                val pos=Spot.read(item.substringBefore(':'))?.position(b.width(),b.height()) ?:return null
-                val x=b.left+pos.first;val y=b.top+pos.second
-                if(snap.nodes.any { it.visible.contains(x,y) && !usable(it) })return null
-                return Triple(r.windowId,b,x to y)
+                val pos=validPoint(item,b,b,snap) ?:return null
+                return Triple(r.windowId,b,pos)
             } finally {snap.nodes.forEach {it.node.recycle()}}
         } finally {r.recycle()}
     }
@@ -1351,7 +1375,8 @@ internal class XRayController(
                     val claimed=press?.expected!=null || shared!=null || KeyDictionary.enabled(prefs,pkg) && (prefs.contains(KeyDictionary.base(pkg)+key) || prefs.all.keys.any { it.startsWith("scope/$pkg/") && it.endsWith("/$key") })
                     return claimed && miss(if(s.protected)Miss.PROTECTED else Miss.INCOMPLETE)
                 }
-                val saved=(if(KeyDictionary.enabled(prefs,pkg))savedHere(s.nodes)[key] else null) ?: shared
+                val savedKeys=if(KeyDictionary.enabled(prefs,pkg))savedHere(s.nodes) else emptyMap()
+                val saved=savedKeys[key] ?: shared
                 if(expected!=null && (saved!=expected.value || r.windowId!=expected.window)){
                     BlackBox.add("taught selection withheld • context changed");feedback("Learned target changed");return true
                 }
@@ -1359,7 +1384,7 @@ internal class XRayController(
                 if(saved!=null && saved.startsWith("pt,")){
                     BlackBox.begin(pkg,"point")
                     val b=bounds(r)
-                    val pos=validPoint(saved,b,clip,s) ?:return true.also { feedback("Point unavailable or protected") }
+                    val pos=validPoint(saved,b,clip,s) ?:return true.also { BlackBox.flag("point blocked • moving or protected");feedback("Point unavailable • moving or protected area") }
                     if(expected!=null && expected.point!=pos)return true.also{feedback("Point moved • open X-Ray again")}
                     val (x,y)=pos
                     if(press?.expired()==true)return miss(Miss.INCOMPLETE)
@@ -1368,9 +1393,10 @@ internal class XRayController(
                 }
                 customVisibility=prefs.all.keys.any { it.startsWith("visibility/"+origin+"/") }
                 val hidden=contextOmissions(s.nodes).keys
+                val plan=assignment(s.nodes,clip,hidden,savedKeys)
                 val picks=if(key in Spatial.picker && s.nodes.none { it.stamp.id.endsWith("/media_item_view") } && pickerEnabled() && key !in explicitKeys() && saved==null)
-                    pickerRows(s.nodes,clip,hidden) else emptyList()
-                val local=dictionary(s.nodes,clip,hidden)[key]
+                    plan.rows else emptyList()
+                val local=plan.bindings[key]
                 if(unified && origin=="com.whatsapp" && local==null && key in Spatial.picker &&
                     s.nodes.any { it.stamp.id.endsWith("/media_item_view") } && saved==null && key !in explicitKeys())
                     return miss(Miss.INCOMPLETE)
@@ -1435,7 +1461,7 @@ internal class XRayController(
                     if(ok) {
                         haptic()
                         val mode=saved?.substringAfter(':') ?: when {
-                            storyTile(c) || c.stamp.id.endsWith("/media_item_view") || c in listRows(s.nodes,clip)->"finish"
+                            storyTile(c) || c.stamp.id.endsWith("/media_item_view") || c in plan.rows->"finish"
                             unified && c.menuRole in setOf("gallery","document","contact","audio","video")->"choices"
                             key=='M' && c.stamp.id.contains("overflow")->"menu"
                             key=='F'->"attach"
@@ -1465,14 +1491,14 @@ internal class XRayController(
             try {
                 if(!snap.complete || snap.protected)return stop("preview blocked")
                 val saved=savedHere(snap.nodes)[key] ?: Unbound.global(prefs,origin,key)
-                val point=Spot.read(saved.orEmpty().substringBefore(':'))?.position(box.width(),box.height())
-                val c=dictionary(snap.nodes,box)[key]
+                val point=saved?.takeIf { it.startsWith("pt,") }?.let { validPoint(it,box,box,snap) }
+                val c=assignment(snap.nodes,box,contextOmissions(snap.nodes).keys).bindings[key]
                 val chain=Unbound.macros(prefs,origin)[key]
                 if(chain!=null){
                     feedback("Preview only · "+chain.replace(",", " → "));return
                 }
                 outline=if(point==null)c?.visible?.let { Rect(it) } else {
-                    val x=box.left+point.first;val y=box.top+point.second;val d=dp(13f).toInt()
+                    val x=point.first;val y=point.second;val d=dp(13f).toInt()
                     if(snap.nodes.any { it.visible.contains(x,y) && !usable(it) })null else Rect(x-d,y-d,x+d,y+d)
                 }
                 if(outline==null)feedback("No unique target here")
@@ -1523,6 +1549,8 @@ internal class XRayController(
                     BlackBox.add("teach verified microphone • identity required")
                     teaching=2;promptHidden=false;renew();overlay?.invalidate();haptic();return
                 }
+                if(badge==null && MappingEngine.movingPoint(x,y,s.movingRegions) &&
+                    (pointMode.isNotEmpty() || hits.isEmpty()))return feedback("Moving list • teach a control instead")
                 if(pointMode.isNotEmpty() && badge==null){
                     if(Unbound.lockedApp(origin) || !clip.contains(x,y) || hits.any { !usable(it) }){
                         BlackBox.flag("point rejected reason="+when { Unbound.lockedApp(origin)->"locked app";!clip.contains(x,y)->"outside";else->"protected" })
@@ -2013,10 +2041,13 @@ internal class XRayController(
             if(outer.size>=2 && outer.distinctBy { it.menuRole }.size==outer.size &&
                 outer.none { a->outer.any { b->a!==b && Rect.intersects(a.visible,b.visible) } })return outer
         }
-        if(unified && group.isEmpty() && flow.action=="attach"){
+        if(unified && group.isEmpty() && flow.action in setOf("attach","choices")){
             val new=nodes.filter { controlKey(it) !in flow.before && !it.stamp.editable && it.bounds==it.visible && safe(it) }
-            val options=verticalMenu(new,panel)
-            if(options.size>=2 && (panel!=null || options.count { it.menuRole!=null && it.menuRole!="!ambiguous" }>=2))return options
+            val viewport=nodes.firstOrNull()?.context?.path?.firstOrNull()?.box
+            val newWindow=new.isNotEmpty() && new.all { it.node.windowId!=flow.sourceWindow } && flow.sourceWindow>=0
+            val scope=panel ?: viewport?.takeIf { newWindow }
+            val options=verticalMenu(new,scope)
+            if(options.size>=2 && (scope!=null || options.count { it.menuRole!=null && it.menuRole!="!ambiguous" }>=2))return options
         }
         return group
     }
@@ -2254,10 +2285,11 @@ internal class XRayController(
                 val canonicalHidden=if(flow!=null)emptyMap() else contextOmissions(result.nodes)
                 val contextual=if(teaching!=0 || extended || flow!=null)emptyMap() else canonicalHidden
                 val omit = essentialOmissions(result.nodes,clip)
-                val baseBindings=if(flow==null)dictionary(result.nodes,clip,if(unified)canonicalHidden.keys else contextual.keys) else emptyMap()
-                val saved=if(flow==null && teaching==0 && KeyDictionary.enabled(prefs,origin) && prefs.getBoolean(PersonalSettings.ENABLED,false))
-                    savedHere(result.nodes) else emptyMap()
-                val taught=taughtBindings(result.nodes,saved)
+                val plan=if(flow==null)assignment(result.nodes,clip,if(unified)canonicalHidden.keys else contextual.keys) else Assignment(emptyList(),emptyMap())
+                val baseBindings=plan.bindings
+                val showLearned=flow==null && teaching==0 && prefs.getBoolean(PersonalSettings.ENABLED,false)
+                val saved=if(showLearned)plan.saved else emptyMap()
+                val taught=if(showLearned)plan.learned else emptyMap()
                 val learnedVisible=taught.values.map { it.index }.toSet()
                 val taughtKeys=saved.keys
                 val nextPoints=if(flow==null && teaching==0) saved.entries.filter { it.value.startsWith("pt,") &&
@@ -2278,17 +2310,20 @@ internal class XRayController(
                 }
                 if(stage!=lastStage){lastStage=stage;BlackBox.add("stage=$stage ready for mapping")}
                 val positionalPool=result.nodes.filter { it.index !in (if(unified)canonicalHidden else contextual) || it.index in learnedVisible || visibleRule(it)=="E" }
-                val list=if(media.isEmpty() && flow==null && !sheetOnly)listRows(positionalPool,clip) else emptyList()
+                val list=if(media.isEmpty() && flow==null && !sheetOnly)plan.rows else emptyList()
                 rowKeys=if(flow==null && pickerEnabled())baseBindings.filter { (key,c)->key in Spatial.picker && c in list && key !in taughtKeys }.keys else emptySet()
                 val slots=if(media.isNotEmpty()){
                     media.map { it.index }.zip(Resolution.gridKeys(media.map { it.bounds.top },dp(6f).toInt())).toMap()
                 } else if(unified && sheetOnly && tiles.size>=2){
                     tiles.filter { it.stamp.id.endsWith("/pickfiletype_gallery_holder") }.associate { it.index to 'A' }
-                } else if(flow==null && !sheetOnly)spatial(positionalPool,clip,taughtKeys+if(unified)explicitKeys() else emptySet()) else emptyMap()
+                } else if(flow==null && !sheetOnly)spatial(positionalPool,clip,taughtKeys+if(unified)explicitKeys() else emptySet(),list) else emptyMap()
                 val eligibleBase=if(media.isNotEmpty() && (!unified || flow!=null))media else if(sheetOnly)tiles else if(flow==null)result.nodes.filter { c ->
                     val rule=visibleRule(c)
                     if(c.index in learnedVisible || unified && c in baseBindings.values && rule!="X")true
                     else if(rule!=null)rule=="E" || rule=="X" && extended
+                    else if(unified && !extended && teaching==0 && voice(c.node))false
+                    else if(unified && !extended && teaching==0 && prefs.getBoolean("tf_clean",true) &&
+                        (c.structuralMember || c.structuralClipped) && c !in list)false
                     else teaching!=0 || c.index in slots || c.index in learnedVisible || !(
                         !extended && list.isNotEmpty() && !independentChild(c) && (c.ancestors.any { it in slots } ||
                             list.any { it.visible.contains(c.visible) && it.index!=c.index } ||
@@ -2330,7 +2365,15 @@ internal class XRayController(
                         if((!flow.shown || flow.attempts<6 && movable()) && (flow.attempts<6 ||
                             !flow.shown && (inMenu || flow.action=="attach" || unified && flow.action=="choices" || flow.action in setOf("stories","inbox") && origin=="com.instagram.android")) && !expired(flow)) {
                             flow.attempts++
-                            if(flow.action=="stories" && flow.attempts in setOf(3,7) && android.os.Build.VERSION.SDK_INT>=33)service.clearCache()
+                            if(android.os.Build.VERSION.SDK_INT>=33){
+                                if(flow.action=="stories" && flow.attempts in setOf(3,7))service.clearCache()
+                                if(unified && FlowRules.refreshPicker(flow.action,flow.shown,flow.attempts)){
+                                    // Same-window Compose sheets may arrive without a new root.
+                                    // Discard stale evidence; the next pass still has to prove a menu.
+                                    val cleared=runCatching { service.clearCache() }.getOrDefault(false)
+                                    BlackBox.add("picker refresh=$cleared attempt="+flow.attempts+" windowChanged="+(newWindow!=flow.sourceWindow))
+                                }
+                            }
                             invalidate(if(flow.action=="stories" || flow.attempts>4)90L else 32L); return
                         }
                         if(unified && !flow.shown && prefs.getBoolean("tf_feedback",true))feedback("No verified choices • open X-Ray manually")
@@ -2494,7 +2537,8 @@ internal class XRayController(
                             prefs.all.keys.filter { it.startsWith(Unbound.WORLD) && Unbound.global(prefs,origin,it.last())!=null }.map { it.last() })-
                             fixed.filterNotNull().toSet()+reservedPoints+reportKeys
                         val soft=MappingEngine.verbs+MappingEngine.rowKeys+KeyDictionary.blocked(prefs,origin)+position.filterNotNull()
-                        val assigned=MappingEngine.display(fixed,position,prior,hard,soft,remembered)
+                        val owned=MappingEngine.reservations(hard,fixed,position,extended || teaching!=0 || sheetOnly || media.isNotEmpty())
+                        val assigned=MappingEngine.display(fixed,position,prior,owned,soft,remembered)
                         directKeys=ordered.indices.filter { MappingEngine.ownership(fixed[it],assigned[it]) }.map { assigned[it] }.toSet()+reservedPoints
                         if(teaching==0 && !sheetOnly)chromeMemory.remember(surface,ids.mapIndexedNotNull { j,id->
                             if(id!=null && id in unique && assigned[j]!=Char.MIN_VALUE && assigned[j] !in directKeys && assigned[j] !in soft)id to assigned[j] else null
@@ -2993,7 +3037,7 @@ internal class XRayController(
                             val isStory=flow.action=="stories"
                             val tab=flow.action=="inbox" && inboxTabs(targets.map { it.candidate }).any { it.index==hit.candidate.index }
                             val app=origin
-                            val follow=flow.action=="attach" && (hit.candidate.menuRole in setOf("gallery","document","contact","audio","video") || unified && hit.candidate.menuRole==null) || unified && flow.action=="choices" && hit.candidate.menuRole in setOf("gallery","document","contact","audio","video")
+                            val follow=flow.action=="attach" && (hit.candidate.menuRole in setOf("gallery","document","contact","audio","video") || unified && hit.candidate.menuRole==null) || unified && flow.action=="choices" && (hit.candidate.menuRole==null || hit.candidate.menuRole in setOf("gallery","document","contact","audio","video"))
                             val context=inMenu
                             val parent=if(context)MenuParent(flow.before,confirmed.map { it.stamp to it.bounds },flow.parent) else null
                             val priorControls=if(follow || context)fresh.nodes.map { controlKey(it) }.toSet() else emptySet()
@@ -3106,7 +3150,8 @@ internal class XRayController(
                             if(!fresh.complete || fresh.protected)return miss(if(fresh.protected)Miss.PROTECTED else Miss.INCOMPLETE)
                             val rows=pickerRows(fresh.nodes,clip)
                             val slot=rows.indexOfFirst { it.node==old && it.stamp==c.stamp && it.witness==c.witness && it.bounds==c.bounds }
-                            if(slot<0 || !safeRow(rows[slot]))return miss(Miss.CHANGED)
+                            if(slot<0 || !safeRow(rows[slot]) || Spatial.picker.getOrNull(rowSlot(rows,rows[slot]))!=letter)
+                                return miss(Miss.CHANGED)
                             val before=fresh.nodes.map { controlKey(it) }.toSet()
                             val pkg=origin;val blocked=excluded.toSet();val style=theme
                             stop("row armed");origin=pkg

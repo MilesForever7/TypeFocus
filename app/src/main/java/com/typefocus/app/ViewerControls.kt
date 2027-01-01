@@ -18,7 +18,7 @@ internal data class Viewer(val scene:Scene,val rect:Rect,val blocked:List<Rect>,
         fun detect(pkg:String,nodes:List<Node>,viewport:Rect,complete:Boolean):Viewer {
             if(pkg!=FlowRules.IG && pkg!=FlowRules.SNAP && pkg!=FlowRules.WA)return Viewer(Scene.PAGE,viewport,emptyList())
             val w=viewport.width();val h=viewport.height()
-            var strip=false;var header=0;var footer=0;var statusCanvas=false
+            var footerPanel=false;var strip=false;var header=0;var footer=0;var statusCanvas=false
             var snapRail=false;var snapTray=false;var snapList=false
             var rootStory=false;var rootReel=false;var progress=false;var reply=false
             var selected=false;var feed=false;var obscure=false;var storyParts=0
@@ -77,11 +77,18 @@ internal data class Viewer(val scene:Scene,val rect:Rect,val blocked:List<Rect>,
                     surfaces.add(b to quality)
                 }
                 // A permanent full-window sheet host is not a modal sheet.
-                if(n.isEditable && n.isFocused || ScrollSession.panel(id,cls,n.isClickable || n.isScrollable,b.height()<h*.84))obscure=true
+                if(n.isEditable && n.isFocused)obscure=true
+                if(ScrollSession.panel(id,cls,n.isClickable || n.isScrollable,b.height()<h*.84)){
+                    if(FlowRules.statusFooter(pkg,id,n.isClickable || n.isScrollable || n.isLongClickable ||
+                            n.isEditable || cls.endsWith("Dialog"),topRatio,bottomRatio,b.width().toFloat()/w)){
+                        footerPanel=true
+                        controls.add(b)
+                    } else obscure=true
+                }
                 if((n.isClickable || n.isEditable || n.isLongClickable) && !tall)controls.add(b)
             }
             if(pkg==FlowRules.WA){
-                if(!FlowRules.statusSurface(strip,header,footer,statusCanvas,complete))return Viewer(Scene.PAGE,viewport,emptyList(),obscured=obscure)
+                if(!FlowRules.statusSurface(strip,header,footer,statusCanvas,complete))return Viewer(Scene.PAGE,viewport,emptyList(),obscured=obscure || footerPanel)
                 rootStory=true
             }
             if(pkg==FlowRules.SNAP && FlowRules.snapSurface(snapRail,snapTray,snapList,surfaces.isNotEmpty(),complete))rootStory=true
@@ -112,12 +119,15 @@ internal data class Viewer(val scene:Scene,val rect:Rect,val blocked:List<Rect>,
             return Viewer(scene,best ?: viewport,controls,story,reel,obscure,evidence,confidence)
         }
     }
-    fun target(right:Boolean,center:Boolean):Pair<Int,Int>? {
+    fun target(right:Boolean,center:Boolean,fast:Boolean=false):Pair<Int,Int>? {
         if(rect.width()<100 || rect.height()<100)return null
-        val x=if(center)rect.centerX() else rect.left+(rect.width()*if(right) .89f else .11f).toInt()
-        for(frac in listOf(.47f,.39f,.55f)){
-            val y=rect.top+(rect.height()*frac).toInt()
-            if(blocked.none { it.contains(x,y) })return x to y
+        val sides=if(center)listOf(.5f) else FlowRules.edgeFractions(fast,right)
+        for(side in sides){
+            val x=rect.left+(rect.width()*side).toInt()
+            for(frac in listOf(.47f,.39f,.55f,.34f,.60f)){
+                val y=rect.top+(rect.height()*frac).toInt()
+                if(blocked.none { it.contains(x,y) })return x to y
+            }
         }
         return null
     }
@@ -128,22 +138,37 @@ internal class ViewerControls(val service:FocusService,val main:Handler,val vali
     private data class Pending(val key:KeyEvent,val pkg:String,val window:Int,val scene:Scene,
         val bounds:Rect,val viewport:Rect,val action:Int,val motion:Motion,val point:Pair<Int,Int>)
     private var pending:Pending?=null
-    private val long=Runnable { pending?.let { runCatching { perform(it,true) };pending=null } }
+    private val long=Runnable {
+        val p=pending ?:return@Runnable
+        pending=null
+        runCatching { perform(p,true) }.onFailure { BlackBox.add("viewer hold interrupted") }
+    }
     fun cancel(){main.removeCallbacks(long);pending=null;service.studio.cancelScroll()}
     fun release(e:KeyEvent){
         val p=pending ?:return
         if(e.keyCode!=p.key.keyCode || e.deviceId!=p.key.deviceId || e.downTime!=p.key.downTime)return
         main.removeCallbacks(long);pending=null
-        if(!e.isCanceled && p.motion==Motion.STORY_EDGE)runCatching {perform(p,e.eventTime-e.downTime>=330)}
+        if(!e.isCanceled && p.motion==Motion.STORY_EDGE)runCatching {perform(p,e.eventTime-e.downTime>=FlowRules.STORY_HOLD)}
     }
     fun arm(e:KeyEvent,pkg:String,window:Int,v:Viewer,viewport:Rect,action:Int,motion:Motion) {
         cancel()
-        val point=v.target(action==4,motion==Motion.FREEZE) ?:run {
+        val point=v.target(action==4,motion==Motion.FREEZE,motion==Motion.FAST) ?:run {
+            BlackBox.add("viewer blocked • no clear gesture point")
             Insights.note("Scroll",pkg,window,"Edge blocked by controls or small frame")
             return
         }
+        val delay=FlowRules.holdDelay(motion)
+        if(delay<0)return
+        val now=android.os.SystemClock.uptimeMillis()
+        BlackBox.add("viewer armed=$motion age="+(now-e.downTime)+" region="+v.rect.toShortString())
+        // The caller just validated this exact foreground tree and input focus.
+        // Start a freeze immediately. Avoid scanning twice for a slow key-down.
+        if(motion==Motion.FREEZE || motion==Motion.FAST && now-e.downTime>=delay){
+            service.studio.touch(pkg,window,e,point.first,point.second,"hold",viewport,true)
+            return
+        }
         pending=Pending(KeyEvent(e),pkg,window,v.scene,Rect(v.rect),Rect(viewport),action,motion,point)
-        main.postAtTime(long,e.downTime+if(motion==Motion.STORY_EDGE)330L else 190L)
+        main.postAtTime(long,e.downTime+delay)
     }
     private fun perform(p:Pending,isLong:Boolean) {
         if(!valid(p.pkg,p.window))return
@@ -165,7 +190,9 @@ internal class ViewerControls(val service:FocusService,val main:Handler,val vali
             }
             val live=Viewer.detect(p.pkg,nodes,p.viewport,complete)
             val (x,y)=p.point
-            if(live.scene!=p.scene || live.rect!=p.bounds || live.blocked.any { it.contains(x,y) } || !valid(p.pkg,p.window)){
+            if(live.scene!=p.scene || live.rect!=p.bounds || live.blocked.any { it.contains(x,y) ||
+                    isLong && p.motion==Motion.STORY_EDGE && it.contains(p.bounds.left+p.bounds.right-x,y) } || !valid(p.pkg,p.window)){
+                BlackBox.add("viewer cancelled • changed or covered "+live.signals)
                 Insights.note("Scroll",p.pkg,p.window,"Edge cancelled · changed, covered or unconfirmed viewer · "+live.signals)
                 return
             }
@@ -178,7 +205,8 @@ internal class ViewerControls(val service:FocusService,val main:Handler,val vali
                 moveTo(x.toFloat(),y.toFloat())
                 if(isLong)lineTo((p.bounds.left+p.bounds.right-x).toFloat(),y.toFloat())
             }
-            service.dispatchGesture(GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path,0,if(isLong)205L else 44L)).build(),null,null)
+            val accepted=service.dispatchGesture(GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path,0,if(isLong)205L else 44L)).build(),null,null)
+            BlackBox.add("story "+(if(isLong)"swipe" else "tap")+" accepted=$accepted")
         } finally {nodes.forEach {it.recycle()}}
     }
 }

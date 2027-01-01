@@ -98,6 +98,15 @@ internal object MappingEngine {
         if("search" !in words || words.none { it in setOf("icon","button","btn","action","tab","field","bar","box","input","view","edittext") })return false
         return words.none { it in setOf("result","results","item","row","history","suggestion","suggestions","clear","close","cancel","recent","count","filter","label","hint","text","voice","mic","microphone","query","submit","delete") }
     }
+    // Essential reserves muscle memory. Only an intentional discovery session
+    // (Extended, Teach) may borrow an unused key for a visible choice.
+    fun reservations(hard:Set<Char>,fixed:List<Char?>,slots:List<Char?>,discovery:Boolean):Set<Char> =
+        if(discovery)hard else hard+((verbs+rowKeys)-fixed.filterNotNull().toSet()-slots.filterNotNull().toSet())
+
+    fun movingPoint(x:Int,y:Int,regions:List<XRayBox>)=regions.any {
+        x>=it.left && x<it.right && y>=it.top && y<it.bottom
+    }
+
     fun ownership(fixed:Char?,display:Char):Boolean=fixed==display
     fun eligibleChrome(path:List<XRayContext.Part>,functional:Boolean,editable:Boolean):Boolean {
         if(!functional || editable || path.size<2 || path.last().id.isBlank() || path.any { it.collection })return false

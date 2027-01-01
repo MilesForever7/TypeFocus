@@ -16,6 +16,12 @@ internal object StructureTree {
     private fun size(b:XRayBox)=b.width*b.height
     private fun similar(a:Float,b:Float,d:Float)=abs(a-b)<=maxOf(8*d,maxOf(a,b)*.22f)
 
+    // Recycler cells may switch Android class with selection, read state or content.
+    // A shared nonempty resource name within the same collection is stronger evidence.
+    private fun family(p:Part):String {
+        val resource=p.kind.substringAfter('|',"")
+        return if(resource.isBlank())p.kind else "resource:$resource"
+    }
     fun rows(parts:List<Part>,d:Float):Run? {
         val children=parts.groupBy { it.parent }
         fun subtree(p:Part):List<Part>{
@@ -30,7 +36,8 @@ internal object StructureTree {
             repeat(2){ if(siblings.size==1 && !siblings[0].actionable && !siblings[0].collection)
                 siblings=children[siblings[0].id].orEmpty() }
             val wide=siblings.filter { p->!p.collection && p.box.width>=collection.box.width*.80f &&
-                p.box.height>=12*d && collection.box.contains(p.box) }
+                p.box.height>0f && (p.box.height>=12*d || abs(p.box.top-collection.box.top)<=3*d ||
+                    abs(p.box.bottom-collection.box.bottom)<=3*d) && collection.box.contains(p.box) }
             if(wide.size<2)return@mapNotNull null
             val ordered=wide.sortedBy { it.box.top }
             if(ordered.zipWithNext().any { (a,b)->a.box.bottom>b.box.top+1*d })return@mapNotNull null
@@ -45,13 +52,14 @@ internal object StructureTree {
             }
             if(candidates.size<2)return@mapNotNull null
             val reference=candidates.sortedByDescending { it.first.originalHeight }.maxByOrNull { (p,_)->candidates.count { (q,_)->
-                p.kind==q.kind && similar(p.box.height,q.box.height,d) } }!!.first
-            val family=candidates.filter { it.first.kind==reference.kind }
+                family(p)==family(q) && similar(p.box.height,q.box.height,d) } }!!.first
+            val family=candidates.filter { family(it.first)==family(reference) }
             if(family.size<2)return@mapNotNull null
             val typical=family.map { it.first.originalHeight }.sorted()[family.size/2]
+            if(typical<12*d)return@mapNotNull null
             fun clippedEdge(p:Part):Boolean {
                 val edge=abs(p.box.top-collection.box.top)<=3*d || abs(p.box.bottom-collection.box.bottom)<=3*d
-                val expected=if(edge && family.size>=3)maxOf(typical,p.originalHeight) else p.originalHeight
+                val expected=if(edge && family.count { similar(it.first.originalHeight,typical,d) }>=2 && family.size>=3)maxOf(typical,p.originalHeight) else p.originalHeight
                 return p.box.height*2<=expected
             }
             val full=family.filterNot { clippedEdge(it.first) }
@@ -71,6 +79,16 @@ internal object StructureTree {
         }
         val ranked=proposals.sortedByDescending { it.rows.size }
         return ranked.firstOrNull()?.takeIf { MenuShape.dominant(it.rows.size,ranked.getOrNull(1)?.rows?.size ?:0) }
+    }
+
+    // Compare complete row owners, never their children. Ties between
+    // unrelated collections and unverified native owners must not shift slots.
+    fun <T> reconcile(native:List<T>,verified:List<T>,competing:Boolean,unresolved:(T)->Boolean):List<T> = when {
+        native.isEmpty() -> if(competing)emptyList() else verified
+        verified.isEmpty() -> if(native.any(unresolved))emptyList() else native
+        native.all { it in verified } -> verified
+        verified.all { it in native } && native.none(unresolved) -> native
+        else -> emptyList()
     }
 
     /** Small vertical native menu rows; never collect unrelated screen controls. */

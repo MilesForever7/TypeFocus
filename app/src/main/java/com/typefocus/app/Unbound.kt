@@ -19,7 +19,7 @@ internal object Unbound {
         else->(initial-visible)+(visible-initial)
     }
     val actions=linkedMapOf(
-        'S' to listOf("search","search button","search tab","open search","action search","search bar","search mail","search in mail","search mail box","search emails","search input","search box","search view","search field","search action","search view container"),
+        'S' to listOf("search","search button","search tab","open search","action search","search bar","search mail","search in mail","search mail box","search emails","search input","search box","search view","search field","search action","search view container","search bar inner layout"),
         'F' to listOf("attach","attachments","attachment","add attachment","attach file","attachment button","attach files","add files","add attachment button","upload attachment","open attachment menu","add attachments","add photos and files","add photos or files","add photo or file","add photos and documents"),
         'N' to listOf("new chat","new message","compose","compose email","new note","new conversation","new post","new tab","create post","compose message","compose mail","new email","new document"),
         'P' to listOf("play","pause","play pause","play pause button","play video","pause video","play music","pause music","play song","pause song","play track","pause track","resume playback"),

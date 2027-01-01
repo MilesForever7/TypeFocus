@@ -191,7 +191,7 @@ internal class Inspector(private val s:FocusService,private val prefs:SharedPref
             main.removeCallbacks(timer)
             if(!press.fired && !e.isCanceled && enabled() && same(pkg,window)){
                 if(e.eventTime-e.downTime>=650){if(press.fire())capture()}
-                else if(BlackBox.mark()){buzz();notice("Marked in Black Box")} else notice("No recorded action to mark")
+                else if(BlackBox.mark(pkg)){buzz();notice("Marked in Black Box")} else notice("No recorded action to mark")
             }
             press.cancel()
         }
@@ -220,7 +220,10 @@ internal class Inspector(private val s:FocusService,private val prefs:SharedPref
             main.post {
                 busy=false
                 if(token!=epoch || !enabled() || version!=ScanStore.version(s))return@post
-                if(report==null || !same(name,id)){notice("Scan skipped · protected or changed screen");return@post}
+                if(report==null || !same(name,id)){
+                    notice(if(report==null)"Scan withheld · protected or unreadable" else "Scan skipped · window changed")
+                    return@post
+                }
                 report.put("recent",recent)
                 if(runCatching { ScanStore.save(s,report) }.isFailure){notice("Inspector could not save scan");return@post}
                 if(prefs.getString(ShortcutConfig.HAPTIC,"subtle")!="off")runCatching {
@@ -239,6 +242,7 @@ internal class Inspector(private val s:FocusService,private val prefs:SharedPref
             val items=mutableListOf<SC.Item>()
             val actions=mutableListOf<String>()
             var partial=false
+            var omitted=0
             var i=0
             while(i<nodes.size || deferred.isNotEmpty()){
                 if(i==nodes.size)nodes.add(deferred.removeFirst())
@@ -274,6 +278,11 @@ internal class Inspector(private val s:FocusService,private val prefs:SharedPref
                     else if(child.windowId!=id || child.packageName?.toString()?.let { it!=name }==true){
                         child.recycle()
                         partial=true
+                    } else if(FlowRules.omitPaymentIcon(child.viewIdResourceName.orEmpty(),
+                        child.className?.toString()?.endsWith("ImageButton")==true,child.isClickable,child.childCount==0,
+                        child.isEditable || child.inputType!=0 || child.actionList.any { it.id==Node.ACTION_SET_TEXT },
+                        child.isPassword || Build.VERSION.SDK_INT>=34 && child.isAccessibilityDataSensitive)){
+                        child.recycle();partial=true;omitted++
                     } else if(!child.isVisibleToUser && (child.isPassword || FlowRules.risk(child.viewIdResourceName.orEmpty()) ||
                         Build.VERSION.SDK_INT>=34 && child.isAccessibilityDataSensitive)){
                         child.recycle();partial=true
@@ -294,7 +303,7 @@ internal class Inspector(private val s:FocusService,private val prefs:SharedPref
                 else->"Page · limited evidence"
             }
             return JSONObject().put("build",BuildIdentity.name(s)).put("viewer",screen).put("app",name).put("time",stamp).put("rows",rows).put("partial",partial)
-                .put("status",(if(partial)"PARTIAL" else "Complete exposed tree")+" · window $id · ${SystemClock.uptimeMillis()-start} ms")
+                .put("status",(if(partial)"PARTIAL" else "Complete exposed tree")+" · window $id · ${SystemClock.uptimeMillis()-start} ms · redacted icons $omitted")
                 .put("counts",JSONObject(counts)).put("decision",summary.substringBefore('\n')).put("rank",summary.substringAfter('\n'))
         } finally { nodes.forEach { it.first.recycle() }; deferred.forEach { it.first.recycle() } }
     }

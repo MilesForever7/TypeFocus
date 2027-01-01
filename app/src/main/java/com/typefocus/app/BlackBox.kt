@@ -71,8 +71,12 @@ internal object BlackBox {
         issueSession=id;issueTime=now;lastIssue=issue
         flagged=true; add("CHECK $s")
     }
-    fun mark():Boolean {
-        if(!enabled || lines.isEmpty())return false
+    fun mark(app:String?=null):Boolean {
+        if(!enabled)return false
+        // Keep the preceding trail, but never mark an unrelated app as failing.
+        if(app!=null && FlowRules.scanAllowed(app) && !lines.substringBefore('\n').contains(" $app "))
+            begin(app,"manual report")
+        if(lines.isEmpty())return false
         if(start==0L)start=SystemClock.uptimeMillis()
         flag("USER REPORTED FAILURE "+FocusActivityStore.time(System.currentTimeMillis()))
         flush(); return true

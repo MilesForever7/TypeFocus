@@ -8,7 +8,7 @@ TypeFocus brings physical keyboard navigation to Android. Built for the Unihertz
 
 **Latest recommended download: 1.0.1 · Build 38 · Android 11+**
 
-**Current development source: 1.0.5 · Build 42 (source only).** Versions 1.0.2–1.0.5 are experimental source snapshots, not public APK releases. See the [development changelog](CHANGELOG.md#development-source-snapshots).
+**Current development source: 1.0.6 · Build 43 (source only).** Versions 1.0.2–1.0.6 are experimental source snapshots, not public APK releases. See the [development changelog](CHANGELOG.md#development-source-snapshots).
 
 [Download TypeFocus 1.0.1 APK](https://github.com/MilesForever7/TypeFocus/raw/refs/heads/main/assets/TypeFocus-1.0.1.apk) · [APK on GitHub](assets/TypeFocus-1.0.1.apk) · [What's new and settings](docs/1.0.1.md) · [Full changelog](CHANGELOG.md)
 
@@ -45,7 +45,7 @@ Recall stores its history on the device. Photo access is optional and used for s
 
 ## Source and build history
 
-The Android Studio project tracks 1.0.5 (development source) with namespace `com.typefocus.app`, application ID `com.typefocus.app.blackbox`, minimum API 30 and target API 37. The exact Android project source for the recommended downloadable APK is in the [1.0.1 source snapshot](https://github.com/MilesForever7/TypeFocus/tree/2d846362aea7a8d5b88c04a80735d256e1f58ea6). Earlier source bundles and build instructions remain in the source archive. Build with your own signing key. A local rebuild signed with your key cannot update the distributed APK.
+The Android Studio project tracks 1.0.6 (development source) with namespace `com.typefocus.app`, application ID `com.typefocus.app.blackbox`, minimum API 30 and target API 37. The exact Android project source for the recommended downloadable APK is in the [1.0.1 source snapshot](https://github.com/MilesForever7/TypeFocus/tree/2d846362aea7a8d5b88c04a80735d256e1f58ea6). Earlier source bundles and build instructions remain in the source archive. Build with your own signing key. A local rebuild signed with your key cannot update the distributed APK.
 
 [Full changelog](CHANGELOG.md) · [APK archive](builds/apk/) · [Source archive](builds/source/) · [Manifest](builds/manifest.json) · [Checksums](builds/SHA256SUMS)
 

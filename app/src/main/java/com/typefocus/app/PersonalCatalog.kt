@@ -18,7 +18,7 @@ internal object PersonalCatalog {
         "attach|attachment|attachments|add attachment|add attachments|attach files|add files|add photos and files|add photos or files|add photo or file|add photos and documents|open attachment menu",
         "attach_button|attachment_button|attachment|button_attach|add_attachment|add_attachment_button|attach_media|composer_attach|input_attach_button",true)
     private fun search()=a("search","Search",'S',true,"search|search chats|search conversations|search messages|search music|search reddit|search posts|search for anything|search transactions",
-        "search_button|action_search|search_menu_item|search_tab|search_icon|search|search_bar|search_box|search_field|search_container|search_input")
+        "search_button|action_search|search_menu_item|search_tab|search_icon|search|search_bar|search_bar_inner_layout|search_box|search_field|search_container|search_input")
     private fun newChat()=a("new","New conversation",'N',true,"new chat|new message|start chat|start conversation|new conversation",
         "new_chat|new_chat_button|new_message|new_message_button|compose_button|fab_new_chat")
     private fun menu()=a("menu","More options",'M',false,"more options|overflow menu","menu_button|overflow_button|action_bar_overflow|menuitem_overflow")
