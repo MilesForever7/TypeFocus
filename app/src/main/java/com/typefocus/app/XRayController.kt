@@ -180,7 +180,16 @@ internal class XRayController(
     private var taughtVisible=emptyMap<Char,String>()
     private fun labelCount()=targets.size+pointBadges.size
     private data class ExpectedTeach(val value:String,val window:Int,val bounds:Rect?,val witness:Int?,val point:Pair<Int,Int>?)
-    private data class Scan(val nodes:List<Candidate>,val complete:Boolean,val protected:Boolean,val visited:Int,val longOnly:Int,val disabled:Int,val panel:XRayBox?=null)
+    private data class Scan(val nodes:List<Candidate>,val complete:Boolean,val protected:Boolean,val visited:Int,val longOnly:Int,val disabled:Int,val panel:XRayBox?=null,
+        val cluster:List<ClusterEngine.Evidence> = emptyList())
+    private val clusterMode get()=prefs.getString(ClusterEngine.PREF,ClusterEngine.OFF) ?: ClusterEngine.OFF
+    private var clusterPlan=ClusterEngine.Plan.EMPTY
+    private var clusterPicker=false
+    private var clusterSelected:ClusterEngine.Item?=null
+    private var clusterDrawn=false
+    private fun clearCluster(){
+        clusterPlan=ClusterEngine.Plan.EMPTY;clusterPicker=false;clusterSelected=null;clusterDrawn=false
+    }
 
     private fun bounds(n:Node)=Rect().also { n.getBoundsInScreen(it) }
     private fun geometry(r:Node):Geometry {
@@ -301,7 +310,7 @@ internal class XRayController(
     }
     fun stop(reason:String) {
         if(!active) return
-        suggestion=null;teachingFrom=null;rowKeys=emptySet();lastStage=""
+        clearCluster();suggestion=null;teachingFrom=null;rowKeys=emptySet();lastStage=""
         focusRetries=0;emptyScans=0;queued=null;ready=-1L;asVoice=false
         teaching=0;verifying=false;outline=null;fav=null;picked="";scope="";pointMode="";promptHidden=false;asEditor=false;oldKey=null
         main.removeCallbacks(fadeOut)
@@ -353,6 +362,10 @@ internal class XRayController(
     }
     private fun invalidate(delay:Long,hide:Boolean=true) {
         if(!active) return
+        if(clusterPicker) {
+            BlackBox.add("cluster cancelled • screen changed")
+            stop("cluster changed");feedback("Object changed • reopen X-Ray");return
+        } else {clusterPlan=ClusterEngine.Plan.EMPTY;clusterDrawn=false}
         val now=SystemClock.uptimeMillis()
         if(dirtySince==0L) dirtySince=now
         // Cosmetic events retain the drawn generation. Selection still rechecks the live tree.
@@ -431,7 +444,8 @@ internal class XRayController(
 
     private data class Entry(val node:Node,val depth:Int,val ancestors:List<Int>,val parentIndex:Int,
         val path:List<XRayContext.Part>)
-    private fun scan(r:Node,clip:Rect,capture:ScreenSnapshot?=null):Scan {
+    private fun scan(r:Node,clip:Rect,capture:ScreenSnapshot?=null,clusters:Boolean=false):Scan {
+        val evidence=if(clusters)ArrayList<ClusterEngine.Evidence>() else null
         run?.let { it.scans++ }
         capture?.apply { window=r.windowId; pkg=r.packageName.toString(); rootBounds=bounds(r) }
         val queue=ArrayDeque<Entry>()
@@ -467,6 +481,18 @@ internal class XRayController(
                         clazz.endsWith("ListView") || clazz.endsWith("GridView")
                     val path=parentPath+XRayContext.Part(visited,id,clazz,collection,box(if(inView) visible else raw))
                     val named=!n.contentDescription.isNullOrBlank() || (!editable(n) && !n.text.isNullOrBlank())
+                    if(evidence!=null && inView) {
+                        val edit=editable(n)
+                        val desc=if(edit)"" else n.contentDescription?.toString().orEmpty()
+                        val label=if(edit)"" else n.text?.toString().orEmpty()
+                        val functional=XRayContext.functional(id,desc,clazz,edit)
+                        val role=if(isTarget && !edit)ClusterEngine.role(id,desc,label) else null
+                        val identity=if(!edit && !functional && role==null && named &&
+                            !XRayContext.countOnly(label,desc))fingerprint(n).hashCode() else 0
+                        val native=isTarget && !edit && n.isClickable && click && n.isEnabled && !n.isCheckable &&
+                            !n.isPassword && !PersonalCatalog.riskyControl(id,desc+" "+label)
+                        evidence.add(ClusterEngine.Evidence(path,box(raw),box(visible),isTarget,edit,role,identity,native,raw==visible,if(role!=null)fingerprint(n).hashCode() else 0))
+                    }
                     if(inView && named && !editable(n) && ancestors.isNotEmpty() && continuation==null){
                         val hash=fingerprint(n).hashCode()
                         for(row in kept)if(row.index in ancestors &&
@@ -475,7 +501,10 @@ internal class XRayController(
                     }
                     // Conversation row identity includes descendant semantics, in memory only.
                     if(continuation?.action in setOf("inbox","stories") && !editable(n) && ancestors.isNotEmpty()) {
-                        val row=kept.lastOrNull { it.index in ancestors && it.menuRole in setOf("conversation","directCandidate","story") }
+                        val row=kept.lastOrNull { it.index in ancestors && (it.menuRole in setOf("conversation","directCandidate","story") ||
+                            continuation?.action=="inbox" && !it.context.functional && it.visible==it.bounds &&
+                            it.context.path.dropLast(1).any { p->p.collection } &&
+                            it.visible.width()>=clip.width()*.6f && it.visible.height() in dp(36f).toInt()..dp(150f).toInt()) }
                         if(row!=null) {
                             val part=n.contentDescription?.toString().orEmpty()+"|"+n.text?.toString().orEmpty()
                             if(part!="|")row.rowIdentity=31*row.rowIdentity+part.hashCode()
@@ -593,6 +622,7 @@ internal class XRayController(
                 val modal=XRayContext.modal(kept.map { it.context },box(clip),density)
                 if(modal!=null) {
                     capture?.foreground(modal)
+                    evidence?.removeAll { e->e.path.none { it.index==modal } }
                     foregroundPanel=kept.firstNotNullOfOrNull { c->c.context.path.firstOrNull { it.index==modal }?.box }
                     val outside=kept.filter { c->c.context.path.none { it.index==modal } || c.index==modal }
                     kept.removeAll(outside.toSet())
@@ -605,7 +635,7 @@ internal class XRayController(
                 snap.protected=sensitive
                 if(snap.complete)snap.screen=pointScreen(kept)
             }
-            return Scan(kept,complete,sensitive,visited,longOnly,disabled,foregroundPanel)
+            return Scan(kept,complete,sensitive,visited,longOnly,disabled,foregroundPanel,if(complete && !sensitive)evidence.orEmpty() else emptyList())
         } catch(e:RuntimeException) {
             kept.forEach { it.node.recycle() }; throw e
         } finally { run?.let { it.nodes+=visited };queue.forEach { it.node.recycle() } }
@@ -1760,8 +1790,19 @@ internal class XRayController(
         val group=flowGroup(nodes,flow)
         if(flow.action=="inbox" && origin=="com.instagram.android") {
             val tabs=inboxTabs(nodes)
-            val rows=group.ifEmpty { if(tabs.isNotEmpty())listRows(nodes,Rect(0,0,service.resources.displayMetrics.widthPixels,
-                service.resources.displayMetrics.heightPixels)).filter { it.rowIdentity!=0 && safe(it) } else emptyList() }
+            val rows=group.ifEmpty { if(nodes.any { it.stamp.id.endsWith("/direct_tab") && it.node.isSelected }){
+                // The app may expose only a generic native collection. Require one family of
+                // distinct, full, nonfunctional sibling rows; do not use display metrics
+                // (Squeeze can change the app's logical viewport).
+                val scope=nodes.firstOrNull()?.context?.path?.firstOrNull()?.box
+                val fallback=if(scope==null)emptyList() else listRows(nodes,Rect(scope.left.toInt(),scope.top.toInt(),scope.right.toInt(),scope.bottom.toInt()))
+                    .filter { it.rowIdentity!=0 && safe(it) && !it.context.functional && it.visible==it.bounds &&
+                        it.context.path.dropLast(1).any { p->p.collection } }
+                fallback.groupBy { it.parentIndex }.values.singleOrNull { rows->
+                    rows.size>=2 && rows.distinctBy { it.rowIdentity }.size==rows.size &&
+                    rows.sortedBy { it.bounds.top }.zipWithNext().all { (a,b)->a.bounds.bottom<=b.bounds.top }
+                }.orEmpty()
+            } else emptyList() }
             return (tabs+rows).distinctBy { it.index }
         }
         return group
@@ -1884,6 +1925,7 @@ internal class XRayController(
     }
     private fun rebuild() {
         if(!active) return
+        if(clusterPicker){stop("cluster changed");feedback("Object changed • reopen X-Ray");return}
         dirtySince=0L
         val scanStartedAt = SystemClock.uptimeMillis()
         if (scanStartedAt < manualScrollUntil) {
@@ -1907,7 +1949,8 @@ internal class XRayController(
                 val clip=Rect(geo.root)
                 if(!clip.intersect(geo.display) || !clip.intersect(geo.viewport)) return recover("empty viewport")
                 lostAt=0L
-                val result=scan(r,clip,projection); scanned=result
+                val clusterEnabled=clusterMode!=ClusterEngine.OFF && continuation==null && teaching==0 && !reference && !verifying
+                val result=scan(r,clip,projection,clusters=clusterEnabled); scanned=result
                 if(teaching>=2 && !sameSurface)return stop("teaching window changed")
                 Log.i(TAG,"SCAN window="+newWindow+" visited="+result.visited+" clickable="+result.nodes.size+
                     " longOnly="+result.longOnly+" disabled="+result.disabled+" complete="+result.complete)
@@ -1934,6 +1977,14 @@ internal class XRayController(
                     feedback("Screen scan incomplete"); return stop("scan budget")
                 }
                 retryUsed=false
+                if(clusterEnabled){
+                    val clusterAt=SystemClock.uptimeMillis()
+                    clusterPlan=ClusterEngine.analyze(result.cluster,box(clip),result.panel,density)
+                    clusterDrawn=false
+                    val duration=SystemClock.uptimeMillis()-clusterAt
+                    BlackBox.add("cluster mode="+clusterMode+" regions="+clusterPlan.regions.groupingBy { it.kind }.eachCount()+
+                        " objects="+clusterPlan.items.size+" reason="+clusterPlan.reason+" analysis_ms="+duration)
+                } else clearCluster()
                 if(result.nodes.isEmpty() && continuation==null && teaching==0 && !reference && savedHere(result.nodes).values.none { it.startsWith("pt,") } &&
                     emptyScans++<3) {
                     if(android.os.Build.VERSION.SDK_INT>=33)service.clearCache()
@@ -2426,7 +2477,8 @@ internal class XRayController(
                 val app=PersonalSettings.profile(prefs,origin)
                 val actions=app?.actions?.filter { PersonalSettings.enabled(prefs,requireNotNull(app),it) &&
                     !PersonalSettings.conflict(prefs,requireNotNull(app),it,PersonalSettings.key(prefs,requireNotNull(app),it)) }.orEmpty()
-                val lines=listOf(suggestion?.let { "T    Teach Fn + "+it.key+" here" } ?: "T    Teach a control","P    Map a point","E    "+(if(extended)"Essential labels" else "Extended labels"),"V    Preview a shortcut","Space    Return to labels")
+                val lines=listOf(suggestion?.let { "T    Teach Fn + "+it.key+" here" } ?: "T    Teach a control","P    Map a point","E    "+(if(extended)"Essential labels" else "Extended labels"),"V    Preview a shortcut","Space    Return to labels")+
+                    if(clusterMode==ClusterEngine.EXPERIMENTAL)listOf("G    Select an object") else emptyList()
                 val line=dp(38f)
                 paint.style=Paint.Style.FILL;paint.textAlign=Paint.Align.LEFT;paint.textSize=dp(14f);paint.typeface=Typeface.DEFAULT_BOLD
                 lines.forEachIndexed { i,label->
@@ -2436,12 +2488,54 @@ internal class XRayController(
                     paint.color=Color.rgb(255,212,177);canvas.drawText(label,dp(26f),top+dp(24f),paint)
                 }
                 paint.textSize=dp(11f)
-                actions.take(((height-dp(218f))/dp(20f)).toInt().coerceAtLeast(0)).forEachIndexed { i,a->
-                    val y=dp(212f)+dp(20f)*i
+                val profileTop=dp(22f)+line*lines.size
+                actions.take(((height-profileTop-dp(6f))/dp(20f)).toInt().coerceAtLeast(0)).forEachIndexed { i,a->
+                    val y=profileTop+dp(20f)*i
                     paint.color=Color.rgb(36,31,29);canvas.drawRect(dp(12f),y,width-dp(12f),y+dp(20f),paint)
                     paint.color=Color.WHITE;canvas.drawText("Fn + "+PersonalSettings.key(prefs,requireNotNull(app),a)+"   "+a.title,dp(26f),y+dp(14f),paint)
                 }
                 return
+            }
+            if(clusterMode!=ClusterEngine.OFF && continuation==null && teaching==0 && !verifying && !paused) {
+                fun rect(b:XRayBox)=RectF(b.left-xy[0],b.top-xy[1],b.right-xy[0],b.bottom-xy[1])
+                fun frame(b:XRayBox,color:Int) {
+                    paint.style=Paint.Style.STROKE;paint.strokeWidth=dp(1.6f);paint.color=color
+                    canvas.drawRoundRect(rect(b),dp(5f),dp(5f),paint);paint.style=Paint.Style.FILL
+                }
+                fun badge(b:XRayBox,k:Char) {
+                    val side=dp(25f);val r=rect(b)
+                    val x=r.left.coerceIn(0f,(width-side).coerceAtLeast(0f))
+                    val y=r.top.coerceIn(0f,(height-side).coerceAtLeast(0f))
+                    paint.style=Paint.Style.FILL;paint.color=Color.rgb(35,105,92)
+                    canvas.drawRoundRect(x,y,x+side,y+side,dp(5f),dp(5f),paint)
+                    paint.color=Color.WHITE;paint.textSize=dp(15f);paint.typeface=Typeface.DEFAULT_BOLD;paint.textAlign=Paint.Align.CENTER
+                    canvas.drawText(k.toString(),x+side/2,y+side*.70f,paint)
+                }
+                val selected=clusterSelected
+                if(clusterPicker){
+                    if(selected==null)clusterPlan.items.forEachIndexed { i,item->
+                        frame(item.box,Color.rgb(250,188,93));badge(item.box,Spatial.picker[i])
+                    } else {
+                        frame(selected.box,Color.rgb(250,188,93))
+                        selected.actions.forEach { badge(it.box,it.key) }
+                    }
+                    paint.style=Paint.Style.FILL;paint.color=Color.rgb(34,38,41)
+                    canvas.drawRoundRect(dp(8f),dp(4f),width-dp(8f),dp(32f),dp(7f),dp(7f),paint)
+                    paint.color=Color.WHITE;paint.textAlign=Paint.Align.CENTER;paint.textSize=dp(11f)
+                    canvas.drawText(if(selected==null)"Choose object · Q W E R T Y · Back: return" else "Choose action · Back: return",width/2f,dp(22f),paint)
+                    clusterDrawn=true
+                    return
+                }
+                for(region in clusterPlan.regions){
+                    val color=when(region.kind){
+                        ClusterEngine.Kind.NAVIGATION->Color.argb(145,85,190,235)
+                        ClusterEngine.Kind.COLLECTION->Color.argb(145,245,182,83)
+                        ClusterEngine.Kind.COMPOSER->Color.argb(145,90,206,144)
+                        ClusterEngine.Kind.MODAL->Color.argb(155,207,147,246)
+                    }
+                    frame(region.box,color)
+                }
+                if(clusterMode==ClusterEngine.OBSERVE)clusterPlan.items.forEach { frame(it.box,Color.argb(115,245,182,83)) }
             }
             val dark=service.resources.configuration.uiMode and
                 android.content.res.Configuration.UI_MODE_NIGHT_MASK==android.content.res.Configuration.UI_MODE_NIGHT_YES
@@ -2560,7 +2654,52 @@ internal class XRayController(
         val app=origin;val blocked=excluded;val style=theme
         return directChecked(e,app,letter,blocked,style,expected) || miss(Miss.CHANGED)
     }
+    private fun chooseCluster(letter:Char):Boolean {
+        if(!clusterPicker || !clusterDrawn || structuralDirty)return miss(Miss.CHANGED)
+        val previously=clusterPlan
+        val selected=clusterSelected
+        val wanted=selected ?: previously.items.getOrNull(Spatial.picker.indexOf(letter))
+            ?:return miss(Miss.UNAVAILABLE)
+        val desired=if(selected==null)null else (selected.actions.singleOrNull { it.key==letter }
+            ?:return miss(Miss.UNAVAILABLE))
+        val r=root() ?:run { clearCluster();stop("cluster changed");return miss(Miss.CHANGED) }
+        try {
+            if(r.packageName?.toString()!=origin || r.windowId!=windowId || origin in excluded || geometry(r)!=geometry){
+                stop("cluster changed");return miss(Miss.CHANGED)
+            }
+            val geo=geometry(r);val clip=Rect(geo.root)
+            if(!clip.intersect(geo.display) || !clip.intersect(geo.viewport)){stop("cluster changed");return miss(Miss.CHANGED)}
+            val fresh=scan(r,clip,clusters=true)
+            try {
+                val now=if(fresh.complete && !fresh.protected)ClusterEngine.analyze(fresh.cluster,box(clip),fresh.panel,density) else ClusterEngine.Plan.EMPTY
+                if(now!=previously || run?.expired()==true){
+                    BlackBox.add("cluster withheld • identity, ownership or layout changed")
+                    stop("cluster changed");return miss(if(fresh.protected)Miss.PROTECTED else if(!fresh.complete)Miss.INCOMPLETE else Miss.CHANGED)
+                }
+                if(desired==null){
+                    clusterSelected=wanted;clusterDrawn=false;renew();overlay?.invalidate()
+                    BlackBox.add("cluster selected")
+                    return true
+                }
+                val c=fresh.nodes.singleOrNull { it.index==desired.node && it.stamp.hashCode()==desired.signature && box(it.bounds)==desired.box && safe(it) &&
+                    it.node.isClickable && action(it.node,Node.ACTION_CLICK) && !it.node.isCheckable &&
+                    !it.stamp.editable && !protected(it.node) && it.visible==it.bounds }
+                if(c==null || !c.node.refresh() || !sameWindow(c.node,r) || fingerprint(c.node)!=c.stamp ||
+                    bounds(c.node)!=c.bounds || !c.node.isEnabled || !c.node.isVisibleToUser ||
+                    !action(c.node,Node.ACTION_CLICK) || run?.expired()==true){
+                    stop("cluster changed");return miss(Miss.CHANGED)
+                }
+                val ok=c.node.performAction(Node.ACTION_CLICK)
+                BlackBox.add("cluster explicit native request="+ok+" role="+letter)
+                stop("cluster selection")
+                if(ok)haptic() else feedback("Control rejected native click")
+                return true
+            }finally{fresh.nodes.forEach { it.node.recycle() }}
+        }catch(_:RuntimeException){stop("cluster changed");return miss(Miss.CHANGED)}
+        finally{r.recycle()}
+    }
     fun visibleFn(key:Char,event:KeyEvent):Boolean {
+        if(clusterPicker)return miss(Miss.UNAVAILABLE,"Choose the shown letter without Fn")
         if(!active || reference || teaching!=0 || verifying)return false
         if(unified && origin=="com.whatsapp" && continuation?.action in setOf("attach","choices") &&
             key in Spatial.picker && (!firstDraw || moving || structuralDirty || drawn!=generation ||
@@ -2599,6 +2738,17 @@ internal class XRayController(
     fun key(e:KeyEvent):Boolean {
         if(!active) return false
         if(locked) {stop("locked");return false}
+        if(clusterPicker){
+            if(e.keyCode in setOf(KeyEvent.KEYCODE_BACK,KeyEvent.KEYCODE_ESCAPE,KeyEvent.KEYCODE_SPACE)){
+                clearCluster();renew();invalidate(0L);return true
+            }
+            if(KeyEvent.isModifierKey(e.keyCode))return false
+            if(e.hasNoModifiers() && e.keyCode in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z){
+                if(e.repeatCount>0)return true
+                return chooseCluster('A'+(e.keyCode-KeyEvent.KEYCODE_A))
+            }
+            stop("cluster cancelled");return false
+        }
         val flow=continuation
         if(flow!=null) {
             if(expired(flow)) { stop("flow timeout");return e.keyCode in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z }
@@ -2616,6 +2766,10 @@ internal class XRayController(
             // Modifier-only events from the initiating Fn chord are not a new choice.
             if(KeyEvent.isModifierKey(e.keyCode) || e.scanCode==251 || e.scanCode==56)return false
             val letterKey=e.keyCode in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z
+            if(flow.action=="inbox" && !flow.shown && letterKey && e.hasNoModifiers()){
+                BlackBox.add("inbox discovery interrupted by typing")
+                stop("typing resumed");return false
+            }
             val owns=RefinedPolicy.holdChoice(attaching(),letterKey,e.isCtrlPressed || e.isMetaPressed || e.isShiftPressed || e.isSymPressed)
             val usableNow=drawn==generation || inMenu && ready==generation
             if(inMenu && !usableNow && letterKey && e.hasNoModifiers()){
@@ -2709,6 +2863,11 @@ internal class XRayController(
         if(reference && e.keyCode==KeyEvent.KEYCODE_BACK){reference=false;touchable(false);renew();invalidate(0L);return true}
         if(reference && e.keyCode==KeyEvent.KEYCODE_E){
             reference=false;touchable(false);extended=!extended;allowReassign=true;emptyNotified=false;renew();invalidate(0L);return true
+        }
+        if(reference && e.keyCode==KeyEvent.KEYCODE_G && clusterMode==ClusterEngine.EXPERIMENTAL && e.hasNoModifiers()){
+            if(clusterPlan.items.isEmpty() || structuralDirty){feedback("No verified objects here • use flat X-Ray");return true}
+            reference=false;touchable(false);clusterPicker=true;clusterSelected=null;clusterDrawn=false;renew();overlay?.invalidate()
+            return true
         }
         if(reference && e.keyCode==KeyEvent.KEYCODE_V){reference=false;touchable(false);verifying=true;renew();overlay?.invalidate();return true}
         if(teaching!=0)return teach(e)

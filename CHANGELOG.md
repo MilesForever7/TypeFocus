@@ -6,6 +6,7 @@ These are source-only snapshots of previously built private test versions; no AP
 
 | Version | Build | Scope | Notes |
 | --- | ---: | --- | --- |
+| 1.0.2 | 39 | Clustered X-Ray experiment (abandoned) | [Details](docs/1.0.2.md) |
 | 1.0.1 | 38 | Reliability baseline | [Details](docs/1.0.1.md) |
 | 1.0.0 | 37 | Unified resolver | [Details](docs/1.0.0.md) |
 

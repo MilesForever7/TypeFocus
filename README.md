@@ -8,7 +8,7 @@ TypeFocus brings physical keyboard navigation to Android. Built for the Unihertz
 
 **Latest downloadable preview: 0.9.9.9 · Build 36 · Android 11+**
 
-**Current development source: 1.0.1 · Build 38 (source only).** These newer snapshots are experimental, not public APK releases. See the [development changelog](CHANGELOG.md#development-source-snapshots).
+**Current development source: 1.0.2 · Build 39 (source only).** These newer snapshots are experimental, not public APK releases. See the [development changelog](CHANGELOG.md#development-source-snapshots).
 
 [Download TypeFocus 0.9.9.9 APK](https://github.com/MilesForever7/TypeFocus/raw/refs/heads/main/assets/TypeFocus-0.9.9.9.apk) · [APK on GitHub](assets/TypeFocus-0.9.9.9.apk) · [What's new and settings](docs/0.9.9.9.md) · [Full changelog](CHANGELOG.md)
 
@@ -45,7 +45,7 @@ Recall stores its history on the device. Photo access is optional and used for s
 
 ## Source and build history
 
-The Android Studio project tracks 1.0.1 (development source) with namespace `com.typefocus.app`, application ID `com.typefocus.app.blackbox`, minimum API 30 and target API 37. The exact standalone source and build scripts for the public downloadable APK are in the [0.9.9.9 source archive](builds/source/TypeFocus-0.9.9.9-source.zip). Build using the archive instructions and your own signing key. A local rebuild signed with your key cannot update the distributed APK.
+The Android Studio project tracks 1.0.2 (development source) with namespace `com.typefocus.app`, application ID `com.typefocus.app.blackbox`, minimum API 30 and target API 37. The exact standalone source and build scripts for the public downloadable APK are in the [0.9.9.9 source archive](builds/source/TypeFocus-0.9.9.9-source.zip). Build using the archive instructions and your own signing key. A local rebuild signed with your key cannot update the distributed APK.
 
 [Full changelog](CHANGELOG.md) · [APK archive](builds/apk/) · [Source archive](builds/source/) · [Manifest](builds/manifest.json) · [Checksums](builds/SHA256SUMS)
 
