@@ -1,5 +1,32 @@
 [
   {
+    "path": "assets/TypeFocus-1.0.1.apk",
+    "sha256": "996aff51c92a6f5b3c8e37924937946970097af6019e0ddb811d9917c5ed7295",
+    "bytes": 1393579,
+    "version": "1.0.1",
+    "code": 38,
+    "package": "com.typefocus.app.blackbox",
+    "signer_sha256": "a2ec0b79329c56c20ca77f5a0438cf47b3f58c5579a4ad2cfcc32ddb20efcf88",
+    "time_ist": "2026-12-25 17:34:24",
+    "time_source": "APK mtime",
+    "change": "Reliability baseline; improved Recall navigation, list visibility, search, attachments, focus and diagnostics.",
+    "source_commit": "2d846362aea7a8d5b88c04a80735d256e1f58ea6",
+    "alias_of": "builds/apk/TypeFocus-1.0.1.apk"
+  },
+  {
+    "path": "builds/apk/TypeFocus-1.0.1.apk",
+    "sha256": "996aff51c92a6f5b3c8e37924937946970097af6019e0ddb811d9917c5ed7295",
+    "bytes": 1393579,
+    "version": "1.0.1",
+    "code": 38,
+    "package": "com.typefocus.app.blackbox",
+    "signer_sha256": "a2ec0b79329c56c20ca77f5a0438cf47b3f58c5579a4ad2cfcc32ddb20efcf88",
+    "time_ist": "2026-12-25 17:34:24",
+    "time_source": "APK mtime",
+    "change": "Reliability baseline; improved Recall navigation, list visibility, search, attachments, focus and diagnostics.",
+    "source_commit": "2d846362aea7a8d5b88c04a80735d256e1f58ea6"
+  },
+  {
     "path": "assets/TypeFocus-0.9.9.9.apk",
     "sha256": "36d57c8856ed57d3a4d8773516ff103a4080590f3b3b2f26ed58b29a8881f249",
     "bytes": 1348523,

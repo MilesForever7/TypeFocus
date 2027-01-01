@@ -2,14 +2,14 @@
 
 ## Development source snapshots
 
-These are source-only snapshots of previously built private test versions; no APKs or public releases were added. The downloadable preview remains 0.9.9.9. Historical notes describe the builds when created, not verified compatibility. Comparison baseline: 1.0.1 (preferred device-tested reference); 1.0.2 clustering was abandoned. Later X-Ray mapping remains experimental.
+These are snapshots of previously built private test versions. 1.0.1 (build 38) is now the recommended downloadable APK; 1.0.0 and 1.0.2–1.0.4 remain source-only here. Historical notes describe the builds when created, not verified compatibility. Comparison baseline: 1.0.1 (preferred device-tested reference); 1.0.2 clustering was abandoned. Later X-Ray mapping remains experimental.
 
 | Version | Build | Scope | Notes |
 | --- | ---: | --- | --- |
 | 1.0.4 | 41 | Structure-first X-Ray | [Details](docs/1.0.4.md) |
 | 1.0.3 | 40 | Pattern-first X-Ray | [Details](docs/1.0.3.md) |
 | 1.0.2 | 39 | Clustered X-Ray experiment (abandoned) | [Details](docs/1.0.2.md) |
-| 1.0.1 | 38 | Reliability baseline | [Details](docs/1.0.1.md) |
+| [1.0.1](assets/TypeFocus-1.0.1.apk) | 38 | Reliability baseline (recommended download) | [Details](docs/1.0.1.md) |
 | 1.0.0 | 37 | Unified resolver | [Details](docs/1.0.0.md) |
 
 ## Android builds
@@ -18,6 +18,7 @@ All times use India Standard Time (UTC+05:30). **APK mtime** is the original sig
 
 | Version | Code | Time in IST | Evidence | Changes |
 | --- | ---: | --- | --- | --- |
+| [1.0.1](builds/apk/TypeFocus-1.0.1.apk) | 38 | 2026-12-25 17:34:24 | APK mtime | Improved Recall navigation, list visibility, focus, attachment handling, scroll and diagnostics. [Details](docs/1.0.1.md) |
 | [0.9.9.9](builds/apk/TypeFocus-0.9.9.9.apk) | 36 | 2026-12-23 03:57 | release guide (minute) | Improved universal X-Ray grouping and stability, scrolling recovery, screenshot imports and Recall layout. [Details](docs/0.9.9.9.md) |
 | [0.9.9.8](builds/apk/TypeFocus-0.9.9.8.apk) | 35 | 2026-12-23 00:21 | release guide (minute) | Moved Recall into the current app as a floating popup and made taught bindings visible in X-Ray. [Details](docs/0.9.9.8.md) |
 | [0.9.9.7](builds/apk/TypeFocus-0.9.9.7.apk) | 34 | 2026-12-22 22:48 | release guide (minute) | Introduced Recall text/image history, screenshot import, modal-aware X-Ray and modifier conflict handling. [Details](docs/0.9.9.7.md) |
