@@ -6,7 +6,9 @@ TypeFocus brings physical keyboard navigation to Android. Built for the Unihertz
 
 ## Download
 
-**Latest preview: 0.9.9.9 · Build 36 · Android 11+**
+**Latest downloadable preview: 0.9.9.9 · Build 36 · Android 11+**
+
+**Current development source: 1.0.0 · Build 37 (source only).** These newer snapshots are experimental, not public APK releases. See the [development changelog](CHANGELOG.md#development-source-snapshots).
 
 [Download TypeFocus 0.9.9.9 APK](https://github.com/MilesForever7/TypeFocus/raw/refs/heads/main/assets/TypeFocus-0.9.9.9.apk) · [APK on GitHub](assets/TypeFocus-0.9.9.9.apk) · [What's new and settings](docs/0.9.9.9.md) · [Full changelog](CHANGELOG.md)
 
@@ -43,12 +45,12 @@ Recall stores its history on the device. Photo access is optional and used for s
 
 ## Source and build history
 
-The Android Studio project tracks 0.9.9.9 with namespace `com.typefocus.app`, application ID `com.typefocus.app.blackbox`, minimum API 30 and target API 37. The exact standalone source and build scripts are in the [0.9.9.9 source archive](builds/source/TypeFocus-0.9.9.9-source.zip). Build using the archive instructions and your own signing key. A local rebuild signed with your key cannot update the distributed APK.
+The Android Studio project tracks 1.0.0 (development source) with namespace `com.typefocus.app`, application ID `com.typefocus.app.blackbox`, minimum API 30 and target API 37. The exact standalone source and build scripts for the public downloadable APK are in the [0.9.9.9 source archive](builds/source/TypeFocus-0.9.9.9-source.zip). Build using the archive instructions and your own signing key. A local rebuild signed with your key cannot update the distributed APK.
 
 [Full changelog](CHANGELOG.md) · [APK archive](builds/apk/) · [Source archive](builds/source/) · [Manifest](builds/manifest.json) · [Checksums](builds/SHA256SUMS)
 
 The APK in assets is identical to the archived 0.9.9.9 APK. Run `sha256sum -c builds/SHA256SUMS` from the repository root after a full checkout.
 
-The archived 0.9.9.9 build passed 182 JVM tests. Runtime behaviour varies with Android, keyboard firmware and third-party accessibility implementations. On-device testing is ongoing. Historical notes reflect each build at the time of release.
+The archived 0.9.9.9 build passed 182 JVM tests; that result applies to the public APK, not the newer development source. Runtime behaviour varies with Android, keyboard firmware and third-party accessibility implementations. On-device testing is ongoing. Historical notes reflect each build at the time of release.
 
 The archive excludes private signing keys and personal diagnostic reports. Older preview and original app packages install separately. No open-source license has been selected here.

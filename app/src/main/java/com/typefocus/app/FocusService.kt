@@ -29,7 +29,7 @@ class FocusService : AccessibilityService() {
     private var started = 0L
     private var origin = ""
     private var cachedChord=ShortcutConfig.default
-    private val personal by lazy { PersonalActionResolver(this) }
+    internal val personal by lazy { PersonalActionResolver(this) }
     private val inputContinuation by lazy { PersonalInputContinuation(this,main) }
     private val scrolling:ScrollMode by lazy { ScrollMode(this,prefs,main) { pkg -> allowed(pkg) && !Unbound.lockedApp(pkg) } }
     private val inspector:Inspector by lazy { Inspector(this,prefs,main,{ n,i,parent->engine.item(n,i,parent) },{ allowed(it) },{vibrate()}) }
@@ -76,6 +76,7 @@ class FocusService : AccessibilityService() {
         FocusActivityStore.record(prefs,origin,result,SystemClock.elapsedRealtime()-started)
     } }
     private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _,key ->
+        if(key==Resolution.KEY){xray.resetResolution();inputContinuation.cancel()}
         if(key == ShortcutConfig.KEY || key == ShortcutConfig.MODS) cachedChord=ShortcutConfig.get(prefs)
         if(key==Unbound.ONLY || key==Unbound.IN || key == CONSUME || key == ShortcutConfig.EXCLUDED || key == ShortcutConfig.KEY || key == ShortcutConfig.MODS || key == SMART_SEND || key == ShortcutConfig.SEND_KEY || key == ShortcutConfig.SEND_MODS) onInterrupt()
         if(key=="shade_reply")replies.cancel()
@@ -129,7 +130,7 @@ class FocusService : AccessibilityService() {
         }
     } catch(_: RuntimeException) { null }
     private fun allowed(pkg:String?)=Unbound.allows(prefs,pkg)
-    private fun vibrate() {
+    private fun vibrate(soft:Boolean=false) {
         val mode = prefs.getString(ShortcutConfig.HAPTIC,"subtle")
         if(mode=="off") return
         val now=SystemClock.uptimeMillis()
@@ -137,8 +138,8 @@ class FocusService : AccessibilityService() {
         lastVibration=now
         try {
             val v=getSystemService(Vibrator::class.java) ?: return
-            if(v.hasVibrator()) v.vibrate(VibrationEffect.createOneShot(20L,
-                if(v.hasAmplitudeControl()) (if(mode=="standard") 180 else 100) else VibrationEffect.DEFAULT_AMPLITUDE))
+            if(v.hasVibrator()) v.vibrate(VibrationEffect.createOneShot(if(soft)10L else 20L,
+                if(v.hasAmplitudeControl()) (if(soft)55 else if(mode=="standard") 180 else 100) else VibrationEffect.DEFAULT_AMPLITUDE))
         } catch(_: RuntimeException) { /* feedback is optional */ }
     }
     // Only run on a claimed shortcut. Pass real modifier key-up events through.
@@ -170,9 +171,26 @@ class FocusService : AccessibilityService() {
         }
     }
     fun typeAfter(pkg:String)=inputContinuation.start(pkg,"search")
+    internal fun softMiss()=vibrate(true)
     private var xrayAlt=-1
     override fun onKeyEvent(raw: KeyEvent): Boolean {
+        val run=KeyRun(SystemClock.uptimeMillis(),raw.eventTime,prefs.getBoolean(Resolution.KEY,true))
+        val session=BlackBox.session()
+        xray.run=run
+        var handled=false
+        try {
+            handled=routeKey(raw,run)
+            return handled
+        }finally{
+            xray.run=null
+            BlackBox.timing(run,session,handled)
+            run.close()
+        }
+    }
+    private fun routeKey(raw:KeyEvent,run:KeyRun):Boolean {
         val event=titan.normalize(raw)
+        if(event.action==KeyEvent.ACTION_DOWN && event.repeatCount==0 && !KeyEvent.isModifierKey(event.keyCode) && event.scanCode!=251)
+            xray.input(event)
         if(event.action==KeyEvent.ACTION_DOWN && event.repeatCount==0 && !KeyEvent.isModifierKey(event.keyCode))recall.userInput()
         // Recall is the current key owner. Route its physical shortcuts before scroll,
         // X-Ray or native editing. Unclaimed keys go only to the focused search field.
@@ -276,6 +294,11 @@ class FocusService : AccessibilityService() {
             inputContinuation.cancel()
             engine.userInput()
         }
+        if(down && titanFn && run.unified && event.keyCode==KeyEvent.KEYCODE_A &&
+            !chord.matches(event) && !(prefs.getBoolean(SMART_SEND,false) && ShortcutConfig.getSend(prefs).matches(event)) &&
+            prefs.getBoolean(PersonalSettings.ENABLED,false) && xray.gallery()){
+            claimShortcut(event);return true
+        }
         if(down && xray.inMenu && event.device?.isExternal==false &&
             event.keyCode in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z &&
             (event.hasNoModifiers() || event.hasModifiers(KeyEvent.META_CTRL_ON) && event.device?.name=="TitanKey")) {
@@ -319,10 +342,14 @@ class FocusService : AccessibilityService() {
                 event.device?.let { !it.isExternal && it.name=="TitanKey" }==true) {
                 val pkg=activePackage()
                 val profile=PersonalSettings.profile(prefs,pkg)
+                if(run.expected!=null && (pkg!=run.expectedPackage || !allowed(pkg))){
+                    claimShortcut(event);xray.miss(Miss.CHANGED);return true
+                }
+                run.profile=run.unified && profile!=null && PersonalSettings.action(prefs,profile,event)!=null
                 val directKey=('A'.code+event.keyCode-KeyEvent.KEYCODE_A).toChar()
                 if(pkg!=null && allowed(pkg) && directKey !in PersonalSettings.reserved(prefs) && KeyDictionary.enabled(prefs,pkg)){
                     val macro=prefs.getString(Unbound.chain(pkg)+directKey,null)
-                    if(macro!=null){
+                    if(macro!=null && run.expected==null){
                         cancelActions();claimShortcut(event,pkg)
                         return studio.start(pkg,event,macro)
                     }
@@ -354,7 +381,8 @@ class FocusService : AccessibilityService() {
                                 xray.startContinuation(pkg,"stories",emptySet(),blocked,style)
                                 if (xray.active) "Action requested" else "Stories unavailable"
                             } else {
-                                personal.run(pkg,profile,action) { before ->
+                                val snapshot=if(run.unified)xray.snapshotFor(pkg,run) else null
+                                personal.run(pkg,profile,action,snapshot,run) { before ->
                                     val next=if(action.id=="play") "choosePlay" else PersonalFlowPolicy.continuation(action.id,profile.id)
                                     xray.startContinuation(pkg,next,before,blocked,style,action.id)
                                 }
@@ -380,7 +408,11 @@ class FocusService : AccessibilityService() {
                             if(profile.id!="phonepe" && (action.id=="search" ||
                                 action.id=="new" && profile.id in setOf("whatsapp","openbubbles")))inputContinuation.start(pkg,action.id)
                         }
-                        else android.widget.Toast.makeText(this,action.title+": "+result,android.widget.Toast.LENGTH_SHORT).show()
+                        else {
+                            val reason=Resolution.profileMiss(result)
+                            if(reason.teach)xray.rememberProfile(pkg,letter,run.snapshot,reason)
+                            xray.miss(reason,action.title+": "+result)
+                        }
                         return true
                     }
                 }
@@ -390,6 +422,7 @@ class FocusService : AccessibilityService() {
                 "J" -> KeyEvent.KEYCODE_J
                 else -> KeyEvent.KEYCODE_UNKNOWN
             }
+            if(run.expected!=null){claimShortcut(event);xray.miss(Miss.CHANGED);return true}
             // Run after configured Focus, Send and per-app actions get their chance.
             if(reportKey!=KeyEvent.KEYCODE_UNKNOWN && event.keyCode==reportKey &&
                 event.hasModifiers(KeyEvent.META_CTRL_ON) &&

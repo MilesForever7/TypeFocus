@@ -3,7 +3,7 @@ import android.content.SharedPreferences
 import org.json.*
 
 internal object SettingsFile {
-    private val flags=setOf(Unbound.ONLY,Unbound.AUTO,FocusService.CONSUME,FocusService.OPENERS,FocusService.SMART_SEND,FocusService.XRAY_ENABLED,
+    private val flags=setOf(Resolution.KEY,Unbound.ONLY,Unbound.AUTO,FocusService.CONSUME,FocusService.OPENERS,FocusService.SMART_SEND,FocusService.XRAY_ENABLED,
         PersonalSettings.ENABLED,"scroll_typing","scroll_back","scroll_on","scroll_help","scroll_compact","scroll_buzz","clear_modifiers","story_tap","tf_feedback","tf_clean","alt_isolation","isolate_ob","reels_tap","shade_reply","motion")
     private val ints=setOf(ShortcutConfig.KEY,ShortcutConfig.MODS,ShortcutConfig.SEND_KEY,ShortcutConfig.SEND_MODS)
     private val strings=setOf("hold_limit","long_ms",ShortcutConfig.THEME,ShortcutConfig.HAPTIC,FocusService.XRAY_THEME,BlackBox.MARK,"manual_idle_seconds","scroll_delay","scroll_start","scroll_display","scroll_gap","badge_size")

@@ -18,6 +18,10 @@ internal object BlackBox {
     private var enabled=true
     private var build="unknown"
     private var lastIssue=""
+    private var config:SharedPreferences?=null
+    private var scrollPkg=""
+    private var lastScroll=0L
+    private var grouped=0
     private var issueTime=0L
     private var issueSession=-1L
     private var flagged=false
@@ -25,6 +29,7 @@ internal object BlackBox {
     private val save=Runnable { flush() }
     fun init(c:Context) {
         build=BuildIdentity.name(c)
+        config=c.getSharedPreferences(FocusService.PREFS,0)
         if(::db.isInitialized)return
         db=c.getSharedPreferences("overlay_history",0)
         enabled=c.getSharedPreferences(FocusService.PREFS,0).getBoolean(ENABLE,true)
@@ -35,18 +40,26 @@ internal object BlackBox {
     fun enable(on:Boolean) { flush(); enabled=on }
     fun clear() {
         main.removeCallbacks(save); dirty=false; id=0; lines=""; flagged=false; start=0
-        db.edit().clear().apply()
+        scrollPkg="";grouped=0;db.edit().clear().apply()
     }
     fun begin(app:String,action:String) {
         if(!enabled)return
+        val now=SystemClock.uptimeMillis()
+        val scroll=action=="scroll movement"
+        if(scroll && Resolution.groupScroll(scrollPkg==app,now-lastScroll,grouped,flagged)){
+            lastScroll=now;grouped++;add("scroll movement #$grouped");return
+        }
+        scrollPkg=if(scroll)app else ""
+        lastScroll=now;grouped=1
         flush()
         id++; start=SystemClock.uptimeMillis(); flagged=false
         lines="#$id "+FocusActivityStore.time(System.currentTimeMillis())+" $app $action"
         add("trigger");add("build=$build")
+        add("engine="+if(config?.getBoolean(Resolution.KEY,true)!=false)"Unified" else "Classic")
     }
     fun add(s:String) {
         if(!enabled || lines.isEmpty())return
-        if(lines.length>7200)lines=lines.take(3200)+"\n…\n"+lines.takeLast(3000)
+        lines=Resolution.trimLog(lines)
         lines+="\n+"+(SystemClock.uptimeMillis()-start)+"ms "+s
         if(!dirty) { dirty=true; main.postDelayed(save,450) }
     }
@@ -95,7 +108,14 @@ internal object BlackBox {
         val old=db.getString("route","").orEmpty().lineSequence().filter { it.isNotBlank() }.toList()
         db.edit().putString("route",(old+(FocusActivityStore.time(System.currentTimeMillis())+" "+owner)).takeLast(20).joinToString("\n")).apply()
     }
+    fun movement()=grouped
     fun session()=id
+    fun timing(run:KeyRun,begin:Long,handled:Boolean) {
+        if(!enabled || run.scans==0 && begin==id)return
+        val msg="decision queue_ms="+(run.entered-run.sent).coerceAtLeast(0)+" handler_ms="+
+            (SystemClock.uptimeMillis()-run.entered)+" scans="+run.scans+" nodes="+run.nodes+" claimed="+handled
+        if(begin!=id || handled)add(msg)
+    }
     fun latest()=lines.lineSequence().first().ifBlank { "No overlay sessions yet" }
     fun report():String {
         flush()

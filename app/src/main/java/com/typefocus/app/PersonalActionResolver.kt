@@ -27,9 +27,7 @@ internal class PersonalActionResolver(private val service:AccessibilityService) 
     private fun clazz(n:Node)=n.className?.toString().orEmpty()
     private fun label(n:Node)=if(!edit(n) && (clazz(n).endsWith("Button") || clazz(n).endsWith("Tab") ||
         clazz(n).endsWith("TextView") && (n.isClickable || n.parent?.let { p -> try { safeClick(p) && bounds(p).width()<=160f*density && bounds(p).height()<=120f*density } finally { p.recycle() } }==true))) n.text?.toString().orEmpty() else ""
-    private val sensitiveWords=Regex("\\b(password|passcode|otp|pin|verification|credit card|payment)\\b")
-    private fun sensitive(n:Node)=n.isPassword || (edit(n) && sensitiveWords
-        .containsMatchIn(PersonalCatalog.norm(n.hintText?.toString().orEmpty()+" "+id(n).substringAfterLast('/'))))
+    private fun sensitive(n:Node)=n.isPassword || (edit(n) && Resolution.sensitive(n.hintText?.toString().orEmpty(),id(n)))
     private fun locked()=service.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked!=false
     private fun root(pkg:String):Node? {
         if(locked())return null
@@ -87,7 +85,7 @@ internal class PersonalActionResolver(private val service:AccessibilityService) 
 
     // The centre tab encloses a second clickable square in the captured PhonePe tree.
     // Require a scan label or ID on that branch, never dispatch by coordinates.
-    private fun scanner(targets:List<Target>, matches:List<Match>, clip:Rect, r:Node):String {
+    private fun scanner(targets:List<Target>, matches:List<Match>, clip:Rect, r:Node,run:KeyRun?):String {
         fun center(b:Rect)=clip.contains(b) && b.bottom>=clip.bottom-clip.height()*0.12f &&
             b.top>=clip.top+clip.height()*0.75f && b.width()<=clip.width()*0.26f &&
             kotlin.math.abs(b.centerX()-clip.centerX())<=clip.width()*0.045f
@@ -108,13 +106,15 @@ internal class PersonalActionResolver(private val service:AccessibilityService) 
                 id(n)!=evidence.id || desc(n)!=evidence.desc ||
                 (if(n.childCount==0)n.text?.toString().orEmpty() else label(n))!=evidence.text ||
                 PersonalCatalog.riskyControl("",target.node.text?.toString().orEmpty()) || locked()) return "Scanner changed"
+            if(run?.expired()==true)return "Screen scan incomplete"
             val accepted=target.node.performAction(Node.ACTION_CLICK)
             BlackBox.add("scanner requested="+accepted)
             return if(accepted)"Action requested" else "Scanner unavailable"
         } finally { current.recycle() }
     }
 
-    fun run(pkg:String,profile:PersonalCatalog.Profile,action:PersonalCatalog.Action,onMenu:(Set<String>)->Unit):String {
+    fun run(pkg:String,profile:PersonalCatalog.Profile,action:PersonalCatalog.Action,snapshot:ScreenSnapshot?=null,run:KeyRun?=null,
+        preview:((Node)->Unit)?=null,onMenu:(Set<String>)->Unit):String {
         val music = profile.id=="lastwave" || profile.id=="ytmusic"
         val playAction = if(music) profile.actions.firstOrNull { it.id=="play" } else null
         val playback = mutableSetOf<Int>()
@@ -133,13 +133,22 @@ internal class PersonalActionResolver(private val service:AccessibilityService) 
         val before=hashSetOf<String>()
         val diagnostic=ArrayList<String>()
         val debug=service.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE!=0
-        val deadline=SystemClock.uptimeMillis()+300L
+        val deadline=minOf(SystemClock.uptimeMillis()+300L,run?.end ?: Long.MAX_VALUE)
+        val owners=HashMap<Int,Int?>()
+        var cursor=0
         try {
-            queue.add(Entry(Node.obtain(r),0,null))
+            if(snapshot==null)queue.add(Entry(Node.obtain(r),0,null))
+            else {
+                if(snapshot.protected)return "Protected input"
+                if(!snapshot.complete)return "Screen scan incomplete"
+                if(snapshot.window!=r.windowId || snapshot.pkg!=pkg || snapshot.rootBounds!=bounds(r))return "Screen changed"
+            }
             val clip=bounds(r)
-            while(queue.isNotEmpty()) {
+            while(queue.isNotEmpty() || snapshot!=null && cursor<snapshot.entries.size) {
                 if(visited>=700 || SystemClock.uptimeMillis()>=deadline)return "Screen scan incomplete"
-                val (n,depth,parent)=queue.removeFirst()
+                val item=snapshot?.entries?.get(cursor++)
+                val (n,depth,parent)=if(item==null)queue.removeFirst() else
+                    Entry(Node.obtain(item.node),item.depth,owners[item.parent])
                 try {
                     visited++
                     if(!same(n,r) || !n.isVisibleToUser)continue
@@ -161,6 +170,7 @@ internal class PersonalActionResolver(private val service:AccessibilityService) 
                         targetIndex=targets.size
                         targets.add(Target(Node.obtain(n),b,depth,nodeId,description,kind,parent))
                     }
+                    if(item!=null)owners[item.index]=targetIndex
                     // Read only bounded, non-editor control labels; generic Compose nodes can
                     // expose semantics as text rather than native Button/TextView classes.
                     val text=if(!edit(n) && n.childCount==0)
@@ -196,39 +206,47 @@ internal class PersonalActionResolver(private val service:AccessibilityService) 
                                 matches.add(Match(targetIndex,Node.obtain(n),b,nodeId,description,text))
                         }
                     }
-                    for(i in 0 until n.childCount) {
+                    if(snapshot==null)for(i in 0 until n.childCount) {
                         if(visited+queue.size>=700 || SystemClock.uptimeMillis()>=deadline)return "Screen scan incomplete"
                         n.getChild(i)?.let { queue.add(Entry(it,depth+1,targetIndex)) }
                     }
                 } finally { n.recycle() }
             }
+            if(run?.expired()==true)return "Screen scan incomplete"
+            if (action.id=="scan" && preview!=null)return "Special"
             if (action.id=="scan") return if(pkg=="com.phonepe.app" && profile.id=="phonepe")
-                scanner(targets,matches,clip,r) else "Scanner unavailable"
+                scanner(targets,matches,clip,r,run) else "Scanner unavailable"
             if(action.editor && editors.isEmpty())return "Open a composer first"
             if (searchFields.size==1) {
                 val field=searchFields.first()
+                if(preview!=null){preview(field);return "Preview"}
+                if(run?.valid(field)==false)return "Search changed"
                 val current=root(pkg) ?: return "App changed"
                 try {
                     if (current.windowId!=r.windowId || !field.refresh() || !same(field,current) ||
                         !field.isVisibleToUser || !searchEditor(field) || locked()) return "Search changed"
+                    if(run?.expired()==true)return "Screen scan incomplete"
                     val ok=field.isFocused || field.performAction(Node.ACTION_FOCUS)
                     BlackBox.add("search editor accepted=$ok")
                     return if(ok) "Action requested" else "Search field unavailable"
                 } finally { current.recycle() }
             }
             val bar = if(music) playerBar(targets,clip,playback,skip) else null
-            if(music) BlackBox.add("music playback="+playback.size+" transport="+skip.size+
+            if(music && preview==null) BlackBox.add("music playback="+playback.size+" transport="+skip.size+
                 " miniPlayer="+(bar!=null)+" searchFields="+searchFields.size)
             if (action.id=="now" && bar!=null && matches.isEmpty()) {
                 val current=root(pkg) ?: return "App changed"
                 try {
                     val t=targets[bar]
+                    if(preview!=null){preview(t.node);return "Preview"}
+                    if(run?.valid(t.node)==false)return "Player changed"
                     val play=playback.singleOrNull { targets[it].parent==bar } ?: return "Ambiguous player"
                     val next=skip.firstOrNull { targets[it].parent==bar && it!=play } ?: return "Player unavailable"
                     if(current.windowId!=r.windowId || !freshTarget(t,current) ||
                         !freshTarget(targets[play],current) || !freshTarget(targets[next],current) ||
                         !stillUnder(targets[play].node,t.node) || !stillUnder(targets[next].node,t.node) ||
                         locked())return "Player changed"
+                    if(run?.expired()==true)return "Screen scan incomplete"
                     val ok=t.node.performAction(Node.ACTION_CLICK)
                     BlackBox.add("mini player accepted=$ok")
                     return if(ok)"Action requested" else "Player rejected action"
@@ -254,7 +272,7 @@ internal class PersonalActionResolver(private val service:AccessibilityService) 
                     targets[match.index].bounds.contains(targets[child.index].bounds) &&
                     stillUnder(targets[child.index].node,targets[match.index].node) }
             } else rawUsable
-            BlackBox.add("visited=$visited targets="+targets.size+" matches="+matches.size+" usable="+usable.map { it.index }.distinct().size)
+            if(preview==null)BlackBox.add("visited=$visited targets="+targets.size+" matches="+matches.size+" usable="+usable.map { it.index }.distinct().size)
             val preferred = when {
                 !music -> emptyList()
                 action.id=="play" && bar!=null -> usable.filter { targets[it.index].parent==bar }
@@ -269,6 +287,7 @@ internal class PersonalActionResolver(private val service:AccessibilityService) 
                 else -> emptyList()
             }
             val index=PersonalCatalog.unique(preferred.map { it.index }) ?: PersonalCatalog.unique(usable.map { it.index }) ?: run {
+                if(preview!=null || run?.expected!=null)return "Control changed"
                 if (music) {
                     usable.distinctBy { it.index }.take(4).forEach {
                         val t=targets[it.index]
@@ -287,6 +306,7 @@ internal class PersonalActionResolver(private val service:AccessibilityService) 
                                 PersonalFlowPolicy.controlKey(r.windowId,t.id,t.clazz,b.left,b.top,b.right,b.bottom)
                             }.toSet()
                             if (controls.size==choices.size) {
+                                if(run?.expired()==true)return "Screen scan incomplete"
                                 onMenu(controls)
                                 return "Choose a playback control"
                             }
@@ -302,6 +322,7 @@ internal class PersonalActionResolver(private val service:AccessibilityService) 
                     chat && !homeList){
                     val current=root(pkg) ?:return "No active app"
                     try {
+                        if(run?.expired()==true)return "Screen scan incomplete"
                         if(same(r,current) && service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)){
                             BlackBox.add("native Back requested")
                             return "Action requested"
@@ -312,6 +333,8 @@ internal class PersonalActionResolver(private val service:AccessibilityService) 
                 return if(usable.isEmpty()) "Not available here" else "Ambiguous control"
             }
             val t=targets[index]
+            if(preview!=null){preview(t.node);return "Preview"}
+            if(run?.valid(t.node)==false)return "Control changed"
             val chosen=usable.firstOrNull { it.index==index && it.evidence==t.node } ?: usable.first { it.index==index }
             val current=root(pkg) ?: return "App changed"
             try {
@@ -325,6 +348,7 @@ internal class PersonalActionResolver(private val service:AccessibilityService) 
                     bounds(evidence)!=chosen.bounds || id(evidence)!=chosen.id || desc(evidence)!=chosen.desc ||
                     (if(!edit(evidence) && evidence.childCount==0) evidence.text?.toString()?.takeIf { it.length<=80 }.orEmpty() else label(evidence))!=chosen.text || !PersonalCatalog.matches(action,chosen.id,chosen.desc,chosen.text) ||
                     !stillUnder(evidence,n) || locked())return "Control changed"
+                if(run?.expired()==true)return "Screen scan incomplete"
                 val accepted=if(action.id=="search" && edit(n) && n.actionList.any { it.id==Node.ACTION_FOCUS })
                     n.performAction(Node.ACTION_FOCUS) else n.performAction(Node.ACTION_CLICK)
                 Log.i("TypeFocusPerf","personal "+profile.id+" "+action.id+" dispatch_ms="+(SystemClock.uptimeMillis()-started)+" accepted="+accepted)
@@ -337,6 +361,7 @@ internal class PersonalActionResolver(private val service:AccessibilityService) 
             Log.i("TypeFocusPersonal","Resolver error "+e.javaClass.simpleName)
             return "Action unavailable"
         } finally {
+            if(snapshot==null && run!=null){run.scans++;run.nodes+=visited}
             Log.i("TypeFocusPerf","personal scan nodes="+visited+" total_ms="+(SystemClock.uptimeMillis()-started))
             searchFields.forEach { it.recycle() }
             queue.forEach { it.node.recycle() }

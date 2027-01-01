@@ -318,7 +318,7 @@ class MainActivity : Activity() {
     private fun home() {
         header("TypeFocus",true)
         val hero=card(content,p.accent,15,9)
-        add(hero,text("TYPEFOCUS   /   0.9.9.9",12f,true,p.ink))
+        add(hero,text("TYPEFOCUS   /   1.0.0",12f,true,p.ink))
         status=text("Ready to type.",25f,true,p.ink); add(hero,status!!,9)
         statusDetail=text("",14f,false,hex("#514236")); add(hero,statusDetail!!,6)
         statusAction=button(hero,"Enable accessibility",true,12) {
@@ -393,7 +393,7 @@ class MainActivity : Activity() {
     }
     private fun startTrial() {
         AlertDialog.Builder(this).setTitle("Enable app shortcuts?")
-            .setMessage("Recommended Fn + letter shortcuts are active only on the built-in Titan keyboard in linked apps. Alt symbols remain native. Fn + A/C/X/Z/V are always native. Unavailable actions do nothing and show a short message. Calls, purchases and payment authorization are not offered. Switch off Personal shortcuts at any time.")
+            .setMessage("Recommended Fn + letter shortcuts are active only on the built-in Titan keyboard in linked apps. Alt symbols remain native. Editing shortcuts stay native in text fields. With Unified on, Fn + A can open Gallery on the WhatsApp attachment sheet. Calls, purchases and payment authorization are not offered. Switch off Personal shortcuts at any time.")
             .setNegativeButton("Not now") { _,_-> if(page=="profiles") show("profiles") }
             .setPositiveButton("Start") { _,_->
                 autoLink(); prefs.edit().putBoolean(PersonalSettings.ENABLED,true).apply(); show("profiles")
@@ -504,10 +504,14 @@ class MainActivity : Activity() {
     }
     private fun labs() {
         header("Labs")
+        val engine=card(content)
+        toggle(engine,"Unified Resolver","Use the same matching for X-Ray and Fn shortcuts. Turn off for Classic. Your saved keys stay the same.",prefs.getBoolean(Resolution.KEY,true)){
+            prefs.edit().putBoolean(Resolution.KEY,it).apply()
+        }
         navigation(content,"Shortcut Inspector","Recent decisions from BlackBox"){
             val recent=BlackBox.report().split("\n\n").drop(1).take(6).joinToString("\n\n"){ block->
                 val rows=block.lines()
-                val events=rows.filter { line->listOf("picker rows","requested=","slot=","reason=","CHECK ","native request","assigned ","first draw","stop ","demo routed","dispatch ","pass through","overlay avoidance","focus","menu rows").any { line.contains(it) } }
+                val events=rows.filter { line->listOf("engine=","decision queue_ms=","stage=","picker rows","requested=","slot=","reason=","CHECK ","native request","assigned ","first draw","stop ","demo routed","dispatch ","pass through","overlay avoidance","focus","menu rows").any { line.contains(it) } }
                 rows.first()+"\n"+events.takeLast(5).joinToString("\n").ifBlank { "Unverified" }
             }
             AlertDialog.Builder(this).setTitle("Shortcut Inspector").setMessage("Requested means Android accepted an action. Check the app for the result.\n\n"+recent.ifBlank { "No recorded sessions." }).setPositiveButton("Done",null).show()
@@ -861,8 +865,8 @@ class MainActivity : Activity() {
         navigation(content,"Accessibility settings"){openAccessibility()}
         navigation(content,"Backup & restore"){show("backup")}
         navigation(content,"Labs","Experiments, activity and diagnostics"){show("labs")}
-        navigation(content,"About TypeFocus","0.9.9.9 · Private"){
-            AlertDialog.Builder(this).setTitle("TypeFocus 0.9.9.9").setMessage("Universal X-Ray  ·  Private build 36\n\nMade for physical keyboards. Accessibility lets TypeFocus read visible controls and perform the actions you choose. Settings and diagnostics stay on the device until you export them.").setPositiveButton("Done",null).show()
+        navigation(content,"About TypeFocus","1.0.0 · Private"){
+            AlertDialog.Builder(this).setTitle("TypeFocus 1.0.0").setMessage("Universal X-Ray  ·  Private build 37\n\nMade for physical keyboards. Accessibility lets TypeFocus read visible controls and perform the actions you choose. Settings and diagnostics stay on the device until you export them.").setPositiveButton("Done",null).show()
         }
     }
     private fun preferences() {

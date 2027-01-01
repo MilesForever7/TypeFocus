@@ -21,7 +21,7 @@ internal class PersonalInputContinuation(private val service:AccessibilityServic
         val hint=PersonalCatalog.norm(n.hintText?.toString().orEmpty())
         return !n.isPassword && editable(n) && n.isEnabled && n.isVisibleToUser &&
             (id.split(' ').any { it in setOf("search","omnibox") } || id in setOf("url bar","address bar") ||
-                n.contentDescription?.toString()?.startsWith("Search",true)==true || hint=="search" || hint.startsWith("search ") || hint in setOf("find contacts","find a contact","search contacts"))
+                n.contentDescription?.toString()?.startsWith("Search",true)==true || hint=="search" || hint.startsWith("search ") || hint in setOf("search in library","search in downloads","search your library","filter songs","filter downloads","find contacts","find a contact","search contacts"))
     }
     fun start(pkg:String,action:String) {
         cancel()
@@ -30,7 +30,11 @@ internal class PersonalInputContinuation(private val service:AccessibilityServic
         var requested=false
         val deadline=SystemClock.uptimeMillis()+900L
         fun attempt() {
-            if(token!=generation || SystemClock.uptimeMillis()>=deadline)return
+            if(token!=generation)return
+            if(SystemClock.uptimeMillis()>=deadline){
+                if(BlackBox.session()==session)BlackBox.flag("input follow-up deadline")
+                return
+            }
             val result=try { focus(pkg,action,requested) } catch(_:RuntimeException) { "unavailable" }
             Log.i("TypeFocusPerf","input continuation "+action+" "+result)
             if(result=="focus requested")requested=true
@@ -46,7 +50,7 @@ internal class PersonalInputContinuation(private val service:AccessibilityServic
         val task=Runnable { pending=null;attempt() };pending=task;main.postDelayed(task,40L)
     }
     private fun focus(pkg:String,action:String,requested:Boolean):String {
-        if(service.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked!=false)return "cancelled"
+        if(service.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked!=false)return "cancelled • device locked"
         val r=service.rootInActiveWindow ?: return "waiting"
         val queue=ArrayDeque<Node>()
         val candidates=ArrayList<Node>()
@@ -55,7 +59,7 @@ internal class PersonalInputContinuation(private val service:AccessibilityServic
             val w=r.window
             val valid=try { w!=null && w.isActive && w.type==Window.TYPE_APPLICATION && w.displayId==0 &&
                 r.packageName?.toString()==pkg } finally { w?.recycle() }
-            if(!valid)return if(r.packageName?.toString()==pkg) "waiting" else "cancelled"
+            if(!valid)return if(r.packageName?.toString()==pkg) "waiting" else "cancelled • app changed"
             queue.add(Node.obtain(r))
             var visited=0
             while(queue.isNotEmpty()) {
@@ -64,9 +68,9 @@ internal class PersonalInputContinuation(private val service:AccessibilityServic
                 try {
                     visited++
                     if(n.windowId!=r.windowId || n.packageName!=r.packageName || !n.isVisibleToUser)continue
-                    if(n.isPassword)return "cancelled"
+                    if(n.isPassword)return "cancelled • protected field"
                     if(editable(n) && n.isFocused) {
-                        return if(isSearch(n)) "already focused" else "cancelled"
+                        return if(isSearch(n)) "already focused" else "cancelled • other editor focused"
                     }
                     if(isSearch(n) && n.actionList.any { it.id==Node.ACTION_FOCUS })candidates.add(Node.obtain(n))
                     for(i in 0 until n.childCount) {
@@ -77,9 +81,9 @@ internal class PersonalInputContinuation(private val service:AccessibilityServic
             }
             if(candidates.isEmpty() || requested)return "waiting"
             val n=candidates.singleOrNull() ?: return "ambiguous"
-            val fresh=service.rootInActiveWindow ?: return "cancelled"
+            val fresh=service.rootInActiveWindow ?: return "cancelled • window lost"
             try {
-                if(fresh.windowId!=r.windowId || fresh.packageName!=r.packageName || !n.refresh() || !isSearch(n))return "cancelled"
+                if(fresh.windowId!=r.windowId || fresh.packageName!=r.packageName || !n.refresh() || !isSearch(n))return "cancelled • target changed"
                 val accepted=n.performAction(Node.ACTION_FOCUS)
                 return if(accepted) "focus requested" else "rejected"
             } finally { fresh.recycle() }

@@ -539,8 +539,9 @@ internal class ScrollMode(val s:FocusService,val p:SharedPreferences,val main:Ha
     private fun dispatchVideo(request:GestureDescription):Boolean {
         val id=session.begin(SystemClock.uptimeMillis()) ?:run { BlackBox.add("previous swipe in flight");return false }
         val log=BlackBox.session()
+        val movement=BlackBox.movement()
         fun finish(reason:String){
-            if(session.finish(id) && BlackBox.session()==log)BlackBox.add("video gesture "+reason)
+            if(session.finish(id) && BlackBox.session()==log)BlackBox.add("video gesture #$movement "+reason)
         }
         val callback=object:AccessibilityService.GestureResultCallback(){
             override fun onCompleted(gestureDescription:GestureDescription){finish("completed")}

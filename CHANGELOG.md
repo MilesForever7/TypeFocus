@@ -1,5 +1,13 @@
 # TypeFocus changelog
 
+## Development source snapshots
+
+These are source-only snapshots of previously built private test versions; no APKs or public releases were added. The downloadable preview remains 0.9.9.9. Historical notes describe the builds when created, not verified compatibility. Comparison baseline: 1.0.1 (preferred device-tested reference); 1.0.2 clustering was abandoned. Later X-Ray mapping remains experimental.
+
+| Version | Build | Scope | Notes |
+| --- | ---: | --- | --- |
+| 1.0.0 | 37 | Unified resolver | [Details](docs/1.0.0.md) |
+
 ## Android builds
 
 All times use India Standard Time (UTC+05:30). **APK mtime** is the original signed output file’s last modification time, a proxy for build completion. **Save** gives the first available archive timestamp where original build time is unknown. GitHub import times are separate. Select a version to open the original APK.
