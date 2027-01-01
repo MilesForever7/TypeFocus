@@ -321,7 +321,7 @@ class MainActivity : Activity() {
     private fun home() {
         header("TypeFocus",true)
         val hero=card(content,p.accent,15,9)
-        add(hero,text("TYPEFOCUS   /   1.0.4",12f,true,p.ink))
+        add(hero,text("TYPEFOCUS   /   1.0.5",12f,true,p.ink))
         status=text("Ready to type.",25f,true,p.ink); add(hero,status!!,9)
         statusDetail=text("",14f,false,hex("#514236")); add(hero,statusDetail!!,6)
         statusAction=button(hero,"Enable accessibility",true,12) {
@@ -672,6 +672,9 @@ class MainActivity : Activity() {
         toggle(panel,"Scroll Mode","Follows you between apps. Repeat the start gesture to switch off.",prefs.getBoolean("scroll_on",true)) {
             prefs.edit().putBoolean("scroll_on",it).apply()
         }
+        toggle(panel,"Reels and Stories only","Start Scroll as usual. Leave keys to the app outside recognised media viewers.",prefs.getBoolean("scroll_media_only",false)){
+            prefs.edit().putBoolean("scroll_media_only",it).apply()
+        }
         toggle(panel,"Typing first","Always leave focused inputs alone. With Smart behaviour, starting scroll or clearing a sent WhatsApp draft can return to reading.",prefs.getBoolean("scroll_typing",false)){
             prefs.edit().putBoolean("scroll_typing",it).apply()
         }
@@ -892,8 +895,8 @@ class MainActivity : Activity() {
         navigation(content,"Accessibility settings"){openAccessibility()}
         navigation(content,"Backup & restore"){show("backup")}
         navigation(content,"Advanced","App optimisations and experiments"){show("advanced")}
-        navigation(content,"About TypeFocus","1.0.4 · Private"){
-            AlertDialog.Builder(this).setTitle("TypeFocus 1.0.4").setMessage("Structure-first X-Ray  ·  Private build 41\n\nMade for physical keyboards. Accessibility lets TypeFocus read visible controls and perform the actions you choose. Settings and diagnostics stay on the device until you export them.").setPositiveButton("Done",null).show()
+        navigation(content,"About TypeFocus","1.0.5 · Private"){
+            AlertDialog.Builder(this).setTitle("TypeFocus 1.0.5").setMessage("Reliability update  ·  Private build 42\n\nMade for physical keyboards. Accessibility lets TypeFocus read visible controls and perform the actions you choose. Settings and diagnostics stay on the device until you export them.").setPositiveButton("Done",null).show()
         }
     }
     private fun preferences() {

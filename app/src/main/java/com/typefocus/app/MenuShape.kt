@@ -31,7 +31,7 @@ internal object MenuShape {
         return possible.singleOrNull()
     }
     fun dominant(top:Int,runner:Int)=top>=2 && (runner==0 || top>=2*runner)
-    fun visible(full:Int,shown:Int)=full>0 && shown>0 && shown.toLong()*5>=full.toLong()*3
+    fun visible(full:Int,shown:Int)=full>0 && shown>0 && shown.toLong()*2>full.toLong()
     fun menuKeys(horizontal:Boolean,count:Int)=
         (if(horizontal)Spatial.headers else Spatial.positions(0)).take(count).toList()
     fun xPositions(left:Int,right:Int)=listOf(50,38,62,26,74).map { left+(right-left)*it/100 }

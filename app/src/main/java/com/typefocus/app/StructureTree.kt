@@ -10,7 +10,7 @@ import kotlin.math.abs
 internal object StructureTree {
     data class Part(val id:Int,val parent:Int,val box:XRayBox,val kind:String,
         val collection:Boolean=false,val actionable:Boolean=false,val eligible:Boolean=false,
-        val primary:Boolean=false,val hash:Int=0)
+        val primary:Boolean=false,val hash:Int=0,val originalHeight:Float=box.height)
     data class Row(val owner:Int,val members:Set<Int>,val target:Int?,val slot:Int,val witness:Int)
     data class Run(val parent:Int,val rows:List<Row>,val clipped:Set<Int>)
     private fun size(b:XRayBox)=b.width*b.height
@@ -30,7 +30,7 @@ internal object StructureTree {
             repeat(2){ if(siblings.size==1 && !siblings[0].actionable && !siblings[0].collection)
                 siblings=children[siblings[0].id].orEmpty() }
             val wide=siblings.filter { p->!p.collection && p.box.width>=collection.box.width*.80f &&
-                p.box.height>=24*d && collection.box.contains(p.box) }
+                p.box.height>=12*d && collection.box.contains(p.box) }
             if(wide.size<2)return@mapNotNull null
             val ordered=wide.sortedBy { it.box.top }
             if(ordered.zipWithNext().any { (a,b)->a.box.bottom>b.box.top+1*d })return@mapNotNull null
@@ -44,12 +44,19 @@ internal object StructureTree {
                     abs(a.box.cy-b.box.cy)<=6*d }) && acts.isNotEmpty()
             }
             if(candidates.size<2)return@mapNotNull null
-            val reference=candidates.maxByOrNull { (p,_)->candidates.count { (q,_)->
+            val reference=candidates.sortedByDescending { it.first.originalHeight }.maxByOrNull { (p,_)->candidates.count { (q,_)->
                 p.kind==q.kind && similar(p.box.height,q.box.height,d) } }!!.first
-            val full=candidates.filter { (p,_)->p.kind==reference.kind && similar(p.box.height,reference.box.height,d) }
-            if(full.size<2)return@mapNotNull null
-            val clipped=candidates.filter { (p,_)->p.kind==reference.kind && p.box.height<reference.box.height*.70f &&
-                (abs(p.box.top-collection.box.top)<=3*d || abs(p.box.bottom-collection.box.bottom)<=3*d) }
+            val family=candidates.filter { it.first.kind==reference.kind }
+            if(family.size<2)return@mapNotNull null
+            val typical=family.map { it.first.originalHeight }.sorted()[family.size/2]
+            fun clippedEdge(p:Part):Boolean {
+                val edge=abs(p.box.top-collection.box.top)<=3*d || abs(p.box.bottom-collection.box.bottom)<=3*d
+                val expected=if(edge && family.size>=3)maxOf(typical,p.originalHeight) else p.originalHeight
+                return p.box.height*2<=expected
+            }
+            val full=family.filterNot { clippedEdge(it.first) }
+            if(full.isEmpty())return@mapNotNull null
+            val clipped=family.filter { clippedEdge(it.first) }
                 .flatMap { it.second.map(Part::id) }.toSet()
             val rows=full.mapIndexed { slot,(p,sub)->
                 val actions=sub.filter { it.actionable && it.eligible && p.box.contains(it.box) }

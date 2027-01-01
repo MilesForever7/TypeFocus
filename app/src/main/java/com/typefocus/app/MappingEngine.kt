@@ -43,9 +43,10 @@ internal object MappingEngine {
                 val columns=line.map { c->reference.indices.singleOrNull { i->abs(reference[i].box.left-c.box.left)<=8*d && similar(width,c.box.width,5*d) } ?: return@mapNotNull null }
                 if(columns.distinct().size!=columns.size)return@mapNotNull null
                 // An edge with no complete-looking card isn't a usable row.
-                val eligible=line.filter { it.complete && it.box.height>=height*.70f }
+                val edge=line===ordered.first() || line===ordered.last()
+                val eligible=line.filter { it.complete && it.box.height>height*.50f }
                 if(eligible.isEmpty())continue
-                if(eligible.any { !similar(it.box.height,height,8*d) })return@mapNotNull null
+                if(eligible.any { (!edge || it.box.height>height) && !similar(it.box.height,height,8*d) })return@mapNotNull null
                 for(c in eligible){
                     val col=columns[line.indexOf(c)]
                     Spatial.grid(row,col)?.let { slots[c.id]=it }

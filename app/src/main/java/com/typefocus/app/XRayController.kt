@@ -284,8 +284,14 @@ internal class XRayController(
     fun startContinuation(pkg:String,action:String,before:Set<String>,blocked:Set<String>,labelTheme:String,trigger:String=action) {
         if (active || !Unbound.allows(prefs,pkg) || (!PersonalFlowPolicy.supports(action) && action!="choosePlay")) return
         try {
-            val r=root() ?: return
-            try {
+            val r=root()
+            if(r==null){
+                // A cross-window handoff may briefly have no active root. Start discovery
+                // without a target and let rebuild verify the foreground before drawing.
+                if(!unified || action !in setOf("attach","choices") || locked)return
+                origin=pkg;windowId=-1
+                excluded=if(prefs.getBoolean(Unbound.ONLY,false))emptySet() else blocked.toSet()
+            } else try {
                 val actual=r.packageName?.toString().orEmpty()
                 if(actual!=pkg && !(unified && action in setOf("attach","choices") && pickerHandoff(actual) && Unbound.allows(prefs,actual)))return
                 origin=actual; windowId=r.windowId; excluded=if(prefs.getBoolean(Unbound.ONLY,false))emptySet() else blocked.toSet()
@@ -479,7 +485,7 @@ internal class XRayController(
                             !PersonalCatalog.riskyControl(id,desc+" "+label) && !FlowRules.risk(id)
                         structure.add(StructureTree.Part(visited,parentIndex,box(visible),clazz+"|"+id,collection,
                             isTarget && click,eligible,StructureTree.openIntent(desc) || StructureTree.openIntent(label) || click && n.actionList.any { it.id==Node.ACTION_CLICK && StructureTree.openIntent(it.label?.toString().orEmpty()) },
-                            if(!editable(n) && named)fingerprint(n).hashCode() else (31*clazz.hashCode()+id.hashCode())))
+                            if(!editable(n) && named)fingerprint(n).hashCode() else (31*clazz.hashCode()+id.hashCode()),raw.height().toFloat()))
                     }
                     if(inView && named && !editable(n) && ancestors.isNotEmpty() && continuation==null){
                         val hash=fingerprint(n).hashCode()
@@ -665,19 +671,21 @@ internal class XRayController(
         val possible=branches.mapNotNull { (id,part)->
             val members=options.filter { c->c.context.path.any { it.index==id } }
                 .distinctBy { it.menuRole }
-            if(members.size<3 || members.count { it.menuRole in setOf("camera","gallery","document") }<2 ||
+            if(members.size<2 || members.count { it.menuRole in setOf("camera","gallery","document") }<2 ||
                 part.box.width<clip.width()*.38f || part.box.height>clip.height()*.85f ||
                 members.any { a->members.any { b->a!==b && Rect.intersects(a.visible,b.visible) } })return@mapNotNull null
             val named=part.tokens.any { it in setOf("sheet","dialog","popup","menu","attachment","picker") } ||
                 part.clazz.contains("Dialog") || part.clazz.contains("Popup")
             val new=continuation?.takeIf { it.action=="attach" }?.let { flow->members.all { controlKey(it) !in flow.before } }==true
-            if(!named && !new)return@mapNotNull null
+            if(!named && !new || members.size==2 && !(named && new))return@mapNotNull null
             val union=Rect(members.first().visible);members.drop(1).forEach { union.union(it.visible) }
             if(union.width()<part.box.width*.45f || union.height()<part.box.height*.25f)return@mapNotNull null
             part
         }
         // Nested wrappers around the same group: use the innermost proven panel.
-        return possible.minByOrNull { it.box.width*it.box.height }?.index
+        val inner=possible.minByOrNull { it.box.width*it.box.height } ?:return null
+        if(possible.any { !it.box.contains(inner.box) })return null
+        return inner.index
     }
     private fun verifiedAttachmentTiles(nodes:List<Candidate>,clip:Rect):List<Candidate> {
         val tiles=nodes.filter { PersonalFlowPolicy.attachmentTile(it.stamp.id) && it.bounds==it.visible &&
@@ -740,8 +748,8 @@ internal class XRayController(
         if(!unified)return false
         val id=PersonalCatalog.norm(n.viewIdResourceName.orEmpty().substringAfterLast('/'))
         val desc=PersonalCatalog.norm(n.contentDescription?.toString().orEmpty())
-        return id in setOf("voice note btn","voice note button","hold to record","record voice button","record audio button") ||
-            desc in setOf("hold to record","hold to record audio","hold to record voice message","record voice message")
+        return id in setOf("voice note btn","voice note button","hold to record","record voice button","record audio button","voice message button","voice note","voice record button") ||
+            desc in setOf("hold to record","hold to record audio","hold to record voice message","record voice message","hold to record a voice message","press and hold to record")
     }
     private fun signature(c:Candidate):String? {
         if(voice(c.node))return KeyDictionary.token(listOf(origin,"mic",c.stamp.id))
@@ -773,8 +781,10 @@ internal class XRayController(
             // Existing proven rows may handle variable heights; don't discard
             // a complete native run only because the structural recognizer
             // found no verifiable action at a particular position.
-            if(verified.size>=2 || nodes.none { c->c.structuralMember && c.node.isClickable &&
-                c.visible.width()>=clip.width()*.72f })return verified
+            // A wrapper with no primary action must not suppress the original list detector.
+            if(verified.isNotEmpty() && nodes.none { c->c.structuralMember && c.structuralSlot==null &&
+                c.node.isClickable && c.visible.width()>=clip.width()*.72f && verified.none { it.index in c.ancestors || c.index in it.ancestors } })
+                return verified
         }
         val dm=origin=="com.instagram.android" && (inboxTabs(nodes).isNotEmpty() || nodes.any { it.stamp.id.endsWith("/direct_tab") && it.node.isSelected })
         val groups=nodes.filter { c ->
@@ -786,9 +796,9 @@ internal class XRayController(
             val collectionRow=collection!=null && !commentRow && c.context.path.size-c.context.path.indexOf(collection)<=3 && collection.box.contains(box(b)) &&
                 b.width()>=collectionWidth*.80f && b.height() in dp(32f).toInt()..dp(150f).toInt() &&
                 c.context.path.last().index!=collection.index
-            !commentRow && !c.stamp.editable && c.bounds.width()==b.width() && MenuShape.visible(c.bounds.height(),b.height()) &&
+            !c.structuralClipped && !commentRow && !c.stamp.editable && c.bounds.width()==b.width() && MenuShape.visible(c.bounds.height(),b.height()) &&
             b.width()>=collectionWidth*.72f &&
-            b.height() in dp(32f).toInt()..maxOf(dp(148f).toInt(),(clip.height()*.64f).toInt()) &&
+            b.height()>=dp(16f) && (collection!=null || b.height()<=maxOf(dp(148f).toInt(),(clip.height()*.64f).toInt())) &&
             !c.node.isCheckable && (origin!="com.android.settings" || !c.hasSwitch) && !c.node.isScrollable && !c.stamp.id.contains(Regex("search|toolbar|navigation_bar|header|footer|banner|composer|floating|_fab|compose_button",RegexOption.IGNORE_CASE)) &&
             (collectionRow || when(origin) {
                 "com.whatsapp" -> c.stamp.id.endsWith("/contact_row_container") || c.stamp.id.endsWith("/contact_row")
@@ -821,7 +831,7 @@ internal class XRayController(
             nodes.any { child->bar.index in child.ancestors && PersonalCatalog.norm(child.node.contentDescription?.toString().orEmpty()) in setOf("next","next track","next song","skip next") }
         }
         val heights=rows.map { row->if(bar!=null && Rect.intersects(row.visible,bar.visible))maxOf(0,bar.visible.top-row.visible.top) else row.visible.height() }
-        return RowVisibility.slots(heights).map { rows[it] }.filter { row->bar==null || !Rect.intersects(row.visible,bar.visible) || row.visible.bottom<=bar.visible.top }
+        return RowVisibility.slots(heights).filter { MenuShape.visible(rows[it].bounds.height(),heights[it]) }.map { rows[it] }
     }
     private fun inboxTabs(nodes:List<Candidate>):List<Candidate> {
         if(origin!="com.instagram.android")return emptyList()
@@ -888,7 +898,7 @@ internal class XRayController(
         },density)
         return ids.mapNotNull { id->outer.firstOrNull { it.index==id } }
     }
-    private fun patternSlots(nodes:List<Candidate>,clip:Rect,blocked:Set<Char>,rows:List<Candidate>):Map<Int,Char>{
+    private fun patternSlots(nodes:List<Candidate>,clip:Rect,blocked:Set<Char>,rows:List<Candidate>,gridOnly:Boolean=false):Map<Int,Char>{
         val out=linkedMapOf<Int,Char>()
         if(rows.isEmpty())verticalMenu(nodes).take(6).forEachIndexed { i,c->if(Spatial.picker[i] !in blocked)out[c.index]=Spatial.picker[i] }
         // List slots are position-based; do not shift around a conflict.
@@ -900,7 +910,7 @@ internal class XRayController(
         // require large same-type native siblings or a shared collection.
         val gridCells=nodes.filter { c->!c.stamp.editable && !c.hasSwitch && !c.node.isScrollable &&
             c.visible.width() in dp(40f).toInt()..(clip.width()*.58f).toInt() &&
-            c.visible.height()>=dp(50f) && c !in rows && !c.structuralMember && rows.none { it.index in c.ancestors } &&
+            c.visible.height()>dp(25f) && c !in rows && !c.structuralMember && rows.none { it.index in c.ancestors } &&
             c.context.path.last().tokens.none { it in setOf("preview","icon","avatar","button","toolbar","tab") } &&
             c.context.path.dropLast(1).none { it.tokens.any { token->token in setOf("toolbar","navigation","tabs","composer") } } &&
             (c.stamp.clazz.endsWith("CardView") || c.context.path.dropLast(1).any { it.collection } ||
@@ -909,10 +919,11 @@ internal class XRayController(
         val grid=if(rows.isEmpty() && out.isEmpty())MappingEngine.grid(outer.map { c->
             val collection=c.context.path.dropLast(1).lastOrNull { it.collection }
             MappingEngine.Cell(c.index,collection?.index ?: c.parentIndex,c.stamp.id+"|"+c.stamp.clazz,box(c.visible),
-                c.bounds==c.visible,collection!=null,c.stamp.clazz.endsWith("CardView") ||
+                c.bounds.width()==c.visible.width() && MenuShape.visible(c.bounds.height(),c.visible.height()),collection!=null,c.stamp.clazz.endsWith("CardView") ||
                     c.context.path.last().tokens.any { it in setOf("card","tile","item","cell") })
         },density) else null
         grid?.slots?.forEach { (id,k)->if(k !in blocked && k !in MappingEngine.verbs)out[id]=k }
+        if(gridOnly)return if(grid==null)emptyMap() else out
         // Horizontal runs can coexist with the main list or grid. A true tab/chip
         // group has a native shared parent and alignment, not a random line of icons.
         val known=inboxTabs(nodes)
@@ -1104,6 +1115,16 @@ internal class XRayController(
                 if(k !in protected && k !in saved && safe(c) && c !in result.values)result[k]=c
             }
         }
+        if(unified && pickerEnabled() && rows.isEmpty() && !nodes.any { it.structuralMember }){
+            val slots=patternSlots(pool,clip,protected+result.keys,rows,gridOnly=true)
+            for(c in pool){
+                val k=slots[c.index] ?:continue
+                if(k in Spatial.picker && k !in result && k !in protected && c !in result.values &&
+                    !c.node.isCheckable && !c.hasSwitch && safe(c) && c.node.isClickable && clickable(c.node) &&
+                    c.context.path.dropLast(1).any { it.collection } && c.visible.width()<clip.width()*.59f)
+                    result[k]=c
+            }
+        }
         val layout=if(!unified || pool.any { storyTile(it) })spatial(pool,clip,saved.keys+explicitKeys()) else emptyMap()
         val tabs=inboxTabs(pool)
         val entries=mutableMapOf<Char,MutableList<Candidate>>()
@@ -1131,7 +1152,7 @@ internal class XRayController(
             if(c.context.path.dropLast(1).any { it.collection } && (c.stamp.id.isBlank() && c.node.contentDescription.isNullOrBlank() || c.visible.width()>=clip.width()*.70f))continue
             entries.getOrPut(k){mutableListOf()}.add(c)
         }
-        for((k,choices) in entries)choices.singleOrNull()?.let { result[k]=it }
+        for((k,choices) in entries)if(k !in result)choices.singleOrNull()?.let { result[k]=it }
         for(c in pool) {
             val k=layout[c.index] ?:continue
             if(k !in unavailable && k !in result && safe(c) && c !in result.values &&
@@ -1192,7 +1213,7 @@ internal class XRayController(
             val b=c.bounds
             !c.stamp.editable && b.width() in (clip.width()*.12f).toInt()..(clip.width()*.36f).toInt() &&
                 b.height() in (b.width()*.65f).toInt()..(b.width()*1.4f).toInt() && c.visible.width()>=b.width()*.9f &&
-                c.visible.height()>=b.height()*.55f
+                MenuShape.visible(b.height(),c.visible.height())
         }
         val unique=cells.sortedByDescending { area(it.bounds) }.fold(mutableListOf<Candidate>()){ acc,c->
             if(acc.none { kotlin.math.abs(it.bounds.centerX()-c.bounds.centerX())<dp(8f) &&
@@ -1415,6 +1436,7 @@ internal class XRayController(
                         haptic()
                         val mode=saved?.substringAfter(':') ?: when {
                             storyTile(c) || c.stamp.id.endsWith("/media_item_view") || c in listRows(s.nodes,clip)->"finish"
+                            unified && c.menuRole in setOf("gallery","document","contact","audio","video")->"choices"
                             key=='M' && c.stamp.id.contains("overflow")->"menu"
                             key=='F'->"attach"
                             key=='D'->"inbox"
@@ -1714,6 +1736,8 @@ internal class XRayController(
     private fun duplicate(a:Candidate,b:Candidate):Boolean {
         if(a.node==b.node) return true
         if(a.stamp.editable!=b.stamp.editable) return false
+        if(a.visible==b.visible && a.stamp==b.stamp && a.parentIndex==b.parentIndex &&
+            a.stamp.id.isNotBlank() && a.witness==b.witness && a.named && b.named)return true
         if(a.index !in b.ancestors && b.index !in a.ancestors) return false
         val overlap=Rect(a.visible)
         if(!overlap.intersect(b.visible)) return false
@@ -1921,6 +1945,8 @@ internal class XRayController(
                     if(accepted){
                         haptic()
                         if(hold)startContinuation(job.pkg,"precision",job.before,job.blocked,job.style)
+                        else if(unified && (pickerHandoff(job.pkg) || c.menuRole in setOf("gallery","document","contact","audio","video")))
+                            startContinuation(job.pkg,"choices",job.before,job.blocked,job.style)
                     }
                 }finally{fresh.nodes.forEach { it.node.recycle() }}
             }finally{root.recycle()}
@@ -2202,11 +2228,12 @@ internal class XRayController(
                     return stop("flow timeout")
                 }
                 if(flow?.shown==true && !sameSurface && !attaching() && !(unified && flow.action=="choices")) return stop("flow window changed")
-                if(unified && flow!=null && flow.action=="choices" && !flow.shown && result.nodes.isNotEmpty()){
+                if(unified && flow!=null && (flow.action=="choices" || flow.action=="attach" && flow.handoff) && !flow.shown && result.nodes.isNotEmpty()){
                     val fresh=result.nodes.filter { controlKey(it) !in flow.before }
                     val grid=mediaGrid(result.nodes,clip)
-                    val newSurface=flow.handoff || flow.before.isNotEmpty() && fresh.size>=3 && fresh.size*2>=result.nodes.size &&
-                        (newWindow!=flow.sourceWindow || result.panel!=null || grid.size>=3 || listRows(result.nodes,clip).size>=2)
+                    val newSurface=flow.handoff || flow.before.isNotEmpty() && fresh.size>=2 &&
+                        (result.panel!=null || fresh.size*2>=result.nodes.size &&
+                        (newWindow!=flow.sourceWindow || grid.size>=3 || listRows(result.nodes,clip).size>=2 || verticalMenu(fresh).size>=2))
                     if(newSurface && result.nodes.none { it.stamp.editable && it.node.isFocused }){
                         // Return to the exact manual mapping engine, not another
                         // restricted app-specific menu. Continue until typing/exit.
@@ -2301,7 +2328,7 @@ internal class XRayController(
                     }
                     if(candidates.isEmpty()) {
                         if((!flow.shown || flow.attempts<6 && movable()) && (flow.attempts<6 ||
-                            !flow.shown && (inMenu || flow.action=="attach" || flow.action in setOf("stories","inbox") && origin=="com.instagram.android")) && !expired(flow)) {
+                            !flow.shown && (inMenu || flow.action=="attach" || unified && flow.action=="choices" || flow.action in setOf("stories","inbox") && origin=="com.instagram.android")) && !expired(flow)) {
                             flow.attempts++
                             if(flow.action=="stories" && flow.attempts in setOf(3,7) && android.os.Build.VERSION.SDK_INT>=33)service.clearCache()
                             invalidate(if(flow.action=="stories" || flow.attempts>4)90L else 32L); return
@@ -2850,7 +2877,7 @@ internal class XRayController(
     }
     fun visibleFn(key:Char,event:KeyEvent):Boolean {
         if(!active || reference || teaching!=0 || verifying)return false
-        if(unified && origin=="com.whatsapp" && continuation?.action in setOf("attach","choices") &&
+        if(unified && continuation?.action in setOf("attach","choices") &&
             key in Spatial.picker && (!firstDraw || moving || structuralDirty || drawn!=generation ||
                 attaching() && targets.none { it.key==key }))return miss(Miss.INCOMPLETE)
         if(targets.none { it.key==key } && pointBadges.none { it.key==key })return if(unified && !reference && teaching==0)miss(if(drawn!=generation)Miss.INCOMPLETE else Miss.UNAVAILABLE) else false

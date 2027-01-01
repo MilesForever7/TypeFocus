@@ -17,6 +17,12 @@ internal object FlowRules {
             else->Scene.UNCERTAIN
         }
     }
+    fun snapSurface(rail:Boolean,tray:Boolean,largeList:Boolean,canvas:Boolean,complete:Boolean)=
+        rail && tray && !largeList && canvas && complete
+    fun statusSurface(thinTop:Boolean,header:Int,bottom:Int,canvas:Boolean,complete:Boolean)=
+        complete && thinTop && header>=3 && bottom>=2 && canvas
+    fun mediaKey(scene:Scene,reels:Boolean,covered:Boolean,action:Int)=!covered &&
+        (scene==Scene.STORY && action in 2..4 || (scene==Scene.REEL || reels) && action in 1..4 || (scene==Scene.REEL || reels) && action==9)
     fun motion(scene:Scene,action:Int):Motion=when {
         action !in 1..8 || scene==Scene.PAGE->Motion.NORMAL
         scene==Scene.UNCERTAIN->Motion.BLOCK

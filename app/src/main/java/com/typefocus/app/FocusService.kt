@@ -233,6 +233,34 @@ class FocusService : AccessibilityService() {
         }
         runCatching { inspector.event(event) }.onFailure { inspector.cancel() }
         scrolling.release(event)
+        val reportKey = when(prefs.getString(BlackBox.MARK,"K")) {
+            "K" -> KeyEvent.KEYCODE_K
+            "J" -> KeyEvent.KEYCODE_J
+            else -> KeyEvent.KEYCODE_UNKNOWN
+        }
+        // Report is a system-owned chord; never let a temporary badge steal it.
+        if(event.action==KeyEvent.ACTION_DOWN && event.repeatCount==0 && !ShortcutRecorder.visible && !RecallActivity.visible && !RecallShareActivity.visible && reportKey!=KeyEvent.KEYCODE_UNKNOWN && event.keyCode==reportKey &&
+            event.hasModifiers(KeyEvent.META_CTRL_ON) &&
+            event.device?.let { !it.isExternal && it.name=="TitanKey" }==true &&
+            !cachedChord.matches(event) &&
+            !(prefs.getBoolean(SMART_SEND,false) && ShortcutConfig.getSend(prefs).matches(event))) {
+            val app=activePackage()
+            if(app!=null && !allowed(app))return false
+            if(app==null){
+                android.widget.Toast.makeText(this,"Report unavailable on this screen",android.widget.Toast.LENGTH_SHORT).show()
+                consumed.consume(event)
+                return true
+            }
+            if(!studio.holding)studio.cancel()
+            xray.stop("diagnostic report")
+            if(!runCatching { inspector.begin(event) }.getOrDefault(false)){
+                val marked=BlackBox.mark()
+                if(marked)vibrate()
+                android.widget.Toast.makeText(this,if(marked)"Marked · Inspector unavailable" else "Report unavailable · check Diagnostics",android.widget.Toast.LENGTH_SHORT).show()
+            }
+            claimShortcut(event,app)
+            return true
+        }
         if(studio.event(event)){consumed.consume(event);return true}
         consumed.continuation(event) { id,at->scrolling.releaseAlt(id,at) }?.let {
             if(it && scrolling.active)runCatching { scrolling.repeat(event) }
@@ -271,22 +299,6 @@ class FocusService : AccessibilityService() {
             }
             // Unavailable/protected app: preserve its native shortcut.
             return false
-        }
-        val reportKey = when(prefs.getString(BlackBox.MARK,"K")) {
-            "K" -> KeyEvent.KEYCODE_K
-            "J" -> KeyEvent.KEYCODE_J
-            else -> KeyEvent.KEYCODE_UNKNOWN
-        }
-        // Report is a system-owned chord; never let a temporary badge steal it.
-        if(deliberate && reportKey!=KeyEvent.KEYCODE_UNKNOWN && event.keyCode==reportKey &&
-            event.hasModifiers(KeyEvent.META_CTRL_ON) &&
-            event.device?.let { !it.isExternal && it.name=="TitanKey" }==true &&
-            allowed(activePackage()) && !cachedChord.matches(event) &&
-            !(prefs.getBoolean(SMART_SEND,false) && ShortcutConfig.getSend(prefs).matches(event))) {
-            xray.stop("diagnostic report")
-            if(!runCatching { inspector.begin(event) }.getOrDefault(false) && BlackBox.mark())vibrate()
-            claimShortcut(event)
-            return true
         }
         val wasScrolling=scrolling.active
         if(runCatching { scrolling.handle(event) }.getOrDefault(false)) {

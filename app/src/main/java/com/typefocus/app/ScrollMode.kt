@@ -81,10 +81,10 @@ internal class ScrollMode(val s:FocusService,val p:SharedPreferences,val main:Ha
         main.postAtTime({ if(active && writingGuard.due(token,SystemClock.uptimeMillis()))runCatching {check()} },token)
     }
     fun sent(){
-        if(!active || pkg!=FlowRules.WA || p.getBoolean("scroll_typing",false))return
+        if(mediaOnly || !active || pkg!=FlowRules.WA || p.getBoolean("scroll_typing",false))return
         val key=intentEpoch;val id=window
         fun verify(attempt:Int){
-            if(key!=intentEpoch || !active || locked || s.overlayBusy || pkg!=FlowRules.WA || id!=window)return
+            if(mediaOnly || key!=intentEpoch || !active || locked || s.overlayBusy || pkg!=FlowRules.WA || id!=window)return
             val r=s.rootInActiveWindow ?:return
             try {
                 if(r.windowId!=id || r.packageName?.toString()!=pkg || !eligible(pkg) || !safeWindow(r))return
@@ -116,8 +116,10 @@ internal class ScrollMode(val s:FocusService,val p:SharedPreferences,val main:Ha
         badge?.let { runCatching { wm?.removeViewImmediate(it) } }
         badge=null; pulse()
     }
+    private val mediaOnly get()=p.getBoolean("scroll_media_only",false)
+    private var mediaClaim=false
     private fun display() {
-        if(!active || suspended || s.overlayBusy || style=="invisible" && !help){
+        if(!active || suspended || s.overlayBusy || mediaOnly && !mediaClaim || style=="invisible" && !help){
             badge?.visibility=View.GONE
             return
         }
@@ -178,6 +180,7 @@ internal class ScrollMode(val s:FocusService,val p:SharedPreferences,val main:Ha
         try {
             val app=root.packageName?.toString().orEmpty()
             if(!eligible(app) || !safeWindow(root))return suspendNow()
+            if(mediaOnly)badge?.visibility=View.GONE
             val changed=app!=pkg || root.windowId!=window
             if(changed){
                 intentEpoch++;interruptMotion();pkg=app;window=root.windowId;video=session.manual(app,window);lastVideo=false;last=0;writingGuard.clear()
@@ -231,7 +234,7 @@ internal class ScrollMode(val s:FocusService,val p:SharedPreferences,val main:Ha
         val down=e.action==KeyEvent.ACTION_DOWN
         if(e.device?.isExternal!=false || !down || e.repeatCount!=0)return false
         if(s.overlayBusy || s.studio.running){cancel();return false}
-        if(active && e.keyCode==KeyEvent.KEYCODE_BACK && p.getBoolean("scroll_back",false)){
+        if(active && !mediaOnly && e.keyCode==KeyEvent.KEYCODE_BACK && p.getBoolean("scroll_back",false)){
             check()
             if(!suspended){stop();return true}
         }
@@ -256,7 +259,7 @@ internal class ScrollMode(val s:FocusService,val p:SharedPreferences,val main:Ha
         if(start){
             if(active){
                 check()
-                if(suspendedForEditor && pkg==FlowRules.WA && !p.getBoolean("scroll_typing",false)){
+                if(!mediaOnly && suspendedForEditor && pkg==FlowRules.WA && !p.getBoolean("scroll_typing",false)){
                     val r=s.rootInActiveWindow
                     if(r!=null)try{
                         if(r.windowId==window && safeWindow(r) && eligible(pkg)){
@@ -274,7 +277,7 @@ internal class ScrollMode(val s:FocusService,val p:SharedPreferences,val main:Ha
                 val editor=root.findFocus(Node.FOCUS_INPUT)
                 if(editor!=null)try {
                     if(editor.isPassword)return true
-                    relinquish(root,editor)
+                    if(!mediaOnly)relinquish(root,editor)
                 }finally{editor.recycle()}
                 active=true;suspended=true;video=false;lastVideo=false;help=style=="guided";last=0
                 s.scrollListening();check();pulse()
@@ -308,8 +311,11 @@ internal class ScrollMode(val s:FocusService,val p:SharedPreferences,val main:Ha
                     } finally { r.recycle() }
                 }
 
+        if(mediaOnly && (a !in 1..4 && a!=9 || pkg in setOf(FlowRules.WA,FlowRules.SNAP) && a !in 2..4))return false
+        mediaClaim=false
         val previous=last
         move(a,0,e)
+        if(mediaOnly && !mediaClaim){display();return false}
         if(previous!=last && !video && !lastVideo){
             if(a in 1..2){
                 repeating=e.keyCode;repeatDevice=e.deviceId;repeatAction=a
@@ -433,8 +439,14 @@ internal class ScrollMode(val s:FocusService,val p:SharedPreferences,val main:Ha
             // with a full current root can supersede a retained background feed.
             val ordinaryFeed=feed && !(selected && viewerRoot)
             val evidence=!ordinaryFeed && (viewerRoot || selected || viewer.reelHint)
-            val reels=session.video(pkg,window,now,evidence,player!=null || viewer.rect!=viewport,
+            val reels=if(mediaOnly)!covered && !ordinaryFeed && !viewer.storyHint && (viewerRoot || viewer.scene==FlowRules.Scene.REEL || player!=null && pager && completeTree)
+                else session.video(pkg,window,now,evidence,player!=null || viewer.rect!=viewport,
                 pager,ordinaryFeed,viewer.storyHint,covered,completeTree)
+            if(mediaOnly){
+                mediaClaim=FlowRules.mediaKey(viewer.scene,reels,covered,a)
+                if(!mediaClaim){endRepeat();return}
+                display()
+            }
             if(repeat==0 && a in 1..8){
                 BlackBox.begin(pkg,"scroll movement")
                 BlackBox.add("scene="+viewer.scene+" auto="+evidence+" manual="+video+" canvas="+(player!=null)+

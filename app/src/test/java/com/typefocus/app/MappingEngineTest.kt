@@ -8,10 +8,10 @@ class MappingEngineTest {
         complete:Boolean=true,collection:Boolean=true,card:Boolean=true,kind:String="item_root|CardView") =
         MappingEngine.Cell(id,parent,kind,XRayBox(x,y,x+w,y+h),complete,collection,card)
 
-    @Test fun documentCardsFromLogUseQWEAndIgnoreClippedPartialRow() {
+    @Test fun documentCardsFromLogKeepMajorityVisibleLastRow() {
         // BlackBox #2508, density-normalized bounds. Provider may already clip raw bounds.
         val cells=listOf(c(35,15f,174f),c(36,126f,174f),c(37,237f,174f),c(38,15f,318f,h=82f))
-        assertEquals(mapOf(35 to 'Q',36 to 'W',37 to 'E'),MappingEngine.grid(cells,1f)?.slots)
+        assertEquals(mapOf(35 to 'Q',36 to 'W',37 to 'E',38 to 'A'),MappingEngine.grid(cells,1f)?.slots)
     }
     @Test fun gridUsesKeyboardRowsAndPhysicalColumnNotCompacted(){
         val cells=listOf(c(1,10f,10f),c(2,121f,10f),c(3,232f,10f),c(4,121f,154f),c(5,232f,154f))

@@ -4,7 +4,8 @@ import org.junit.Test
 
 class ConsistencyTest {
     @Test fun clipThreshold(){
-        assertFalse(MenuShape.visible(100,59))
+        assertFalse(MenuShape.visible(100,50))
+        assertTrue(MenuShape.visible(100,51))
         assertTrue(MenuShape.visible(100,60))
         assertTrue(MenuShape.visible(100,100))
     }

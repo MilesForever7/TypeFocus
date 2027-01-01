@@ -4,8 +4,8 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class Reliability101Test {
-    @Test fun clippedTopDoesNotTakeFirstSlot(){
-        assertEquals(listOf(1,2,3),RowVisibility.slots(listOf(60,106,107,106)))
+    @Test fun majorityVisibleTopTakesFirstSlot(){
+        assertEquals(listOf(0,1,2,3),RowVisibility.slots(listOf(60,106,107,106)))
     }
     @Test fun clippedBottomDoesNotTakeSlot(){
         assertEquals(listOf(0,1,2),RowVisibility.slots(listOf(106,105,106,48)))

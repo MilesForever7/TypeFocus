@@ -154,7 +154,7 @@ internal class Inspector(private val s:FocusService,private val prefs:SharedPref
     private var window=-1
     private var busy=false
     private var epoch=0
-    private val timer=Runnable { if(press.fire())runCatching { capture() }.onFailure { cancel() } }
+    private val timer=Runnable { if(press.fire())runCatching { capture() }.onFailure { cancel();notice("Inspector could not start") } }
     private fun unlocked()=s.getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked==false
     private fun enabled()=prefs.getBoolean(ScanStore.ENABLE,true)
     private fun allowed(name:String)=permitted(name) && FlowRules.scanAllowed(name) && unlocked()
@@ -191,28 +191,30 @@ internal class Inspector(private val s:FocusService,private val prefs:SharedPref
             main.removeCallbacks(timer)
             if(!press.fired && !e.isCanceled && enabled() && same(pkg,window)){
                 if(e.eventTime-e.downTime>=650){if(press.fire())capture()}
-                else if(BlackBox.mark())buzz() else notice("No recorded action to mark")
+                else if(BlackBox.mark()){buzz();notice("Marked in Black Box")} else notice("No recorded action to mark")
             }
             press.cancel()
         }
     }
     fun check(){
-        if(press.key>=0 && !same(pkg,window))cancel()
+        if(press.key>=0 && !press.fired && !same(pkg,window)){cancel();notice("Report cancelled · window changed")}
     }
     fun cancel(){press.cancel();main.removeCallbacks(timer)}
     fun interrupt(){cancel();epoch++}
     fun close(){interrupt();worker.shutdownNow()}
     private fun capture(){
         val name=pkg;val id=window
-        if(!enabled() || busy || !same(name,id))return
-        val root=s.rootInActiveWindow ?:return
-        if(!foreground(root,name,id)){root.recycle();return}
+        if(busy)return notice("Inspector already scanning")
+        if(!enabled() || !same(name,id))return notice("Inspector unavailable · window changed")
+        val root=s.rootInActiveWindow ?:return notice("Inspector unavailable · no window")
+        if(!foreground(root,name,id)){root.recycle();return notice("Inspector unavailable · inactive window")}
         val version=ScanStore.version(s)
         val token=epoch
         val openers=prefs.getBoolean(FocusService.OPENERS,false)
         val stamp=System.currentTimeMillis()
         val recent=Insights.report(name,id)
         busy=true
+        notice("Inspecting screen…")
         worker.execute {
             val report=runCatching { snapshot(root,name,id,openers,stamp) }.getOrNull()
             main.post {
@@ -220,12 +222,12 @@ internal class Inspector(private val s:FocusService,private val prefs:SharedPref
                 if(token!=epoch || !enabled() || version!=ScanStore.version(s))return@post
                 if(report==null || !same(name,id)){notice("Scan skipped · protected or changed screen");return@post}
                 report.put("recent",recent)
-                ScanStore.save(s,report)
+                if(runCatching { ScanStore.save(s,report) }.isFailure){notice("Inspector could not save scan");return@post}
                 if(prefs.getString(ShortcutConfig.HAPTIC,"subtle")!="off")runCatching {
                     s.getSystemService(Vibrator::class.java)?.vibrate(VibrationEffect.createWaveform(longArrayOf(0,17,62,17),-1))
                 }
                 if(report.getBoolean("partial"))notice("Partial scan saved")
-                else if(prefs.getString(ShortcutConfig.HAPTIC,"subtle")=="off")notice("Scan saved")
+                else notice("Scan saved")
             }
         }
     }
@@ -272,6 +274,9 @@ internal class Inspector(private val s:FocusService,private val prefs:SharedPref
                     else if(child.windowId!=id || child.packageName?.toString()?.let { it!=name }==true){
                         child.recycle()
                         partial=true
+                    } else if(!child.isVisibleToUser && (child.isPassword || FlowRules.risk(child.viewIdResourceName.orEmpty()) ||
+                        Build.VERSION.SDK_INT>=34 && child.isAccessibilityDataSensitive)){
+                        child.recycle();partial=true
                     } else if(!child.isVisibleToUser)deferred.addLast(child to i)
                     else nodes.add(child to i)
                 }

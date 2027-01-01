@@ -16,8 +16,10 @@ internal data class Viewer(val scene:Scene,val rect:Rect,val blocked:List<Rect>,
         // Prefer a portrait media surface inside the viewer. Side navigation and
         // letterboxing are outside that surface on square phones.
         fun detect(pkg:String,nodes:List<Node>,viewport:Rect,complete:Boolean):Viewer {
-            if(pkg!=FlowRules.IG && pkg!=FlowRules.SNAP)return Viewer(Scene.PAGE,viewport,emptyList())
+            if(pkg!=FlowRules.IG && pkg!=FlowRules.SNAP && pkg!=FlowRules.WA)return Viewer(Scene.PAGE,viewport,emptyList())
             val w=viewport.width();val h=viewport.height()
+            var strip=false;var header=0;var footer=0;var statusCanvas=false
+            var snapRail=false;var snapTray=false;var snapList=false
             var rootStory=false;var rootReel=false;var progress=false;var reply=false
             var selected=false;var feed=false;var obscure=false;var storyParts=0
             val clues=mutableSetOf<String>()
@@ -31,6 +33,22 @@ internal data class Viewer(val scene:Scene,val rect:Rect,val blocked:List<Rect>,
                 val cls=n.className?.toString().orEmpty()
                 val tall=b.height()>=h*.54 && b.width()>=w*.34 &&
                     b.centerX() in (viewport.left+w/4)..(viewport.right-w/4)
+                val topRatio=(b.top-viewport.top).toFloat()/h
+                val bottomRatio=(b.bottom-viewport.top).toFloat()/h
+                if(pkg==FlowRules.WA){
+                    if(topRatio in .01f.. .2f && b.width()>=w*.90f && b.height() in 1..(h*.024f).toInt())strip=true
+                    if(n.isClickable && topRatio in .04f.. .19f && bottomRatio<=.24f && b.height()>=h*.04f)header++
+                    if(n.isClickable && topRatio>=.86f && b.height()>=h*.04f)footer++
+                    if(tall && b.height()>=h*.90f && b.width() in (w*.40f).toInt()..(w*.90f).toInt() &&
+                        kotlin.math.abs(b.centerX()-viewport.centerX())<w*.05f){
+                        statusCanvas=true;surfaces.add(b to 5)
+                    }
+                }
+                if(pkg==FlowRules.SNAP && (n.collectionInfo!=null || cls.endsWith("RecyclerView"))){
+                    if(topRatio<.06f && bottomRatio in .2f.. .46f && b.left>=viewport.left+w*.4f && b.width()>=w*.32f)snapRail=true
+                    if(topRatio in .65f.. .86f && bottomRatio>=.86f && b.width()>=w*.86f)snapTray=true
+                    if(b.height()>h*.55f && b.width()>w*.8f)snapList=true
+                }
                 val storyPart=id.startsWith("reel_viewer_") || id.startsWith("story_viewer_") ||
                     id.startsWith("stories_viewer_") || id.startsWith("snap_viewer_story")
                 val clipPart=id.startsWith("clips_") || id.startsWith("reel_watch_")
@@ -62,6 +80,11 @@ internal data class Viewer(val scene:Scene,val rect:Rect,val blocked:List<Rect>,
                 if(n.isEditable && n.isFocused || ScrollSession.panel(id,cls,n.isClickable || n.isScrollable,b.height()<h*.84))obscure=true
                 if((n.isClickable || n.isEditable || n.isLongClickable) && !tall)controls.add(b)
             }
+            if(pkg==FlowRules.WA){
+                if(!FlowRules.statusSurface(strip,header,footer,statusCanvas,complete))return Viewer(Scene.PAGE,viewport,emptyList(),obscured=obscure)
+                rootStory=true
+            }
+            if(pkg==FlowRules.SNAP && FlowRules.snapSurface(snapRail,snapTray,snapList,surfaces.isNotEmpty(),complete))rootStory=true
             val story=rootStory || storyParts>=2 || progress || reply
             val reel=rootReel || selected || clues.size>=2 && !feed
             val best=surfaces.sortedWith(compareByDescending<Pair<Rect,Int>>{it.second}

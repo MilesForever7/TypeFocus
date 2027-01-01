@@ -24,6 +24,7 @@ internal class Studio(val service:FocusService,val p:SharedPreferences,val xray:
     private var viewport=Rect()
     private var scrollHold=false
     fun cancelScroll(){if(scrollHold && running)cancel()}
+    val holding get()=running && holdStart!=0L
     val running get()=pkg.isNotEmpty()
     private fun notice(s:String)=Toast.makeText(service,s,Toast.LENGTH_SHORT).show()
     fun cancel(reason:String="") {
